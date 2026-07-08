@@ -1,142 +1,214 @@
-# Cortex-Nexus V4 — Affective State Injection as a Universal Cognitive Modulator in LLMs
+# Cortex-Nexus — Supplementary Code and Data
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19865232.svg)](https://doi.org/10.5281/zenodo.19865232)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-4.0-blue.svg)]()
+**Paper:** *Cortex-Nexus: Domain-Specific Emotional Prompt Engineering for Large
+Language Models — A Systematic Empirical Study Across Technical and Code
+Generation Tasks.*
+**Author:** Maximiliano Rodrigo Speranza (Independent Researcher, Buenos Aires, Argentina).
+**Venue:** *PeerJ Computer Science* (manuscript 138627).
+**Archive:** Zenodo DOI [10.5281/zenodo.19752189](https://doi.org/10.5281/zenodo.19752189) ·
+**Repository:** https://github.com/SperanzaMax/Cortex-Nexus
 
-**Author:** Maximiliano Rodrigo Speranza | Buenos Aires, Argentina
-
----
-
-## What is Cortex-Nexus?
-
-Cortex-Nexus is an empirically validated framework for injecting structured affective states into LLM prompts to systematically modulate output quality. It is not a library or a wrapper — it is a scientific methodology with published experimental evidence.
-
-**Version 4** is the most comprehensive release to date, covering:
-- 4 coordinated experiments (N > 140 evaluations)
-- 3 capability tiers of LLMs (32B / 70B / SOTA frontier)
-- 2 task domains (code generation + philosophical reasoning)
-- Independent judge validation throughout (different org from generator)
+This repository is the **reproducibility package** for the paper. It contains the
+raw experimental logs (912 evaluation cycles), the experimental engine that
+produced them, the analysis script, and the instructions to regenerate every
+statistic reported in the manuscript.
 
 ---
 
-## Key Findings V4
+## 1. Description
 
-| Experiment | Domain | Model | Delta | Cohen's d |
-|---|---|---|---|---|
-| EXP-A (Rust, n=44) | Code | Llama-3.3-70B | +0.014 | 0.166 |
-| EXP-B Phase 1 (n=15) | Code | Claude 3.7 Sonnet | -0.008 | — |
-| EXP-B Phase 2 (n=15) | Code | DeepSeek V3 | -0.003 | — |
-| EXP-C Tripartite (n=15) | Code | Qwen-32B + Cortex | -0.077 | — |
-| **EXP-D Meta (n=45)** | **Philosophy** | **Claude 3.7 Sonnet** | **+0.064** | **1.107** |
+Cortex-Nexus tests whether injecting a simulated *affective/cognitive state* into
+an LLM system prompt changes output quality, and whether the optimal state is
+**domain-specific**. Each evaluation *cycle* runs the same task through two
+system prompts — an **experimental** prompt carrying the emotional injection and
+a **neutral control** prompt — and a blind LLM judge scores both. The per-cycle
+outcome is the score difference `Delta = Score_exp - Score_ctl`.
 
-### The Three Empirical Laws (V4)
+The study reported in the paper is the confirmatory program of **eight phases
+(V3C–V6B), n = 912 valid cycles**, run on a **mid-tier** generative model
+(Llama-3.3-70B) with a **stronger judge** (Qwen-2.5-72B) for code. Two task
+domains are analysed:
 
-1. **Critical Mass Law** — A minimum parameter threshold exists (~70B) for positive injection effects. Below it, injection provokes Attention Allocation Penalty.
-2. **Domain Specificity Law** — Technical Mastery injection works on mid-tier open-source models in code; Optimal Philosophical injection works on frontier models in abstract reasoning.
-3. **Ceiling Saturation Law** — Frontier SOTA models in rigid algorithmic domains are near an asymptotic ceiling that affective injection cannot overcome.
+- **Code generation (Python)** — the primary, positive result.
+- **Technical analysis** — reported as a **null** result (no significant effect).
 
----
+> The philosophical domain and the small-model / frontier-model experiments are
+> part of the broader research program but are **out of scope** for this paper;
+> their data lives in the full project archive (see the project INDEX).
 
-## Experiments
+### Headline verified findings (recomputed from the raw logs by `reproduce_stats.py`)
 
-### EXP-A: Technical Mastery in Rust (n=50)
-- **Generator:** `meta-llama/llama-3.3-70b-instruct`
-- **Judge:** `qwen/qwen-2.5-72b-instruct` (independent)
-- **Script:** `benchmark.py`
-- **Data:** `results/Estudio_Riguroso_V2_*/raw_data_rust.jsonl`
+| Finding | Condition | n | mean Δ | Wilcoxon p | Cohen's d |
+|---|---|---:|---:|---:|---:|
+| **Mastery is the optimal code emotion** | maestria_tecnica 0.85 (V5C) | 37 | +0.357 | **0.004** | 0.535 |
+| **Subtlety effect** (extreme intensity loses significance) | maestria 0.95 (V6A) | 30 | +0.163 | 0.107 (n.s.) | 0.330 |
+| **Cognitive interference** (combining emotions cancels the effect) | mastery+precision (V6B) | 40 | +0.131 | 0.219 (n.s.) | 0.217 |
+| **Code domain overall** | all code phases (Qwen judge) | 441 | +0.162 | **<0.0001** | 0.237 |
+| **Technical domain overall (null)** | all technical phases | 324 | −0.002 | 0.390 (n.s.) | −0.002 |
 
-### EXP-B: Cross-Model Frontier Validation (Code)
-- **Generators:** `claude-3.7-sonnet` ↔ `deepseek-chat` (inverted)
-- **Script:** `double_benchmark.py`
-- **Data:** `frontier_status.json`
-
-### EXP-C: Tripartite Benchmark (Critical Mass)
-- **Arms:** Qwen-32B Control / Qwen-32B Cortex / DeepSeek-671B Control
-- **Judge:** `claude-3.7-sonnet`
-- **Script:** `tripartite_benchmark.py`
-- **Data:** `tripartite_data.jsonl`
-
-### EXP-D: Optimal Philosophical (EXP-SOTA-01 + EXP-SOTA-02)
-- **Generator:** `claude-3.7-sonnet`
-- **Judge:** `deepseek/deepseek-chat` (independent, blinded)
-- **Scripts:** `philosophical_benchmark.py`, `philosophical_02_benchmark.py`
-- **Data:** `exp_sota_filosofico_01.jsonl`, `exp_sota_filosofico_02.jsonl`
-- **Result:** Cohen's d = 1.107 (Large), Δ = +0.064, 35/45 pairs positive
+**Statistical note.** Because the per-cycle Delta is non-normal, all tests use the
+**Wilcoxon signed-rank test** (two-sided) against a median of 0; effect size is
+**Cohen's d = mean(Δ)/σ(Δ)**. Significance threshold α = 0.05.
 
 ---
 
-## The Injection Prompts
+## 2. Dataset Information
 
-### Technical Mastery (0.85) — Code Domain
-```
-You embody Technical Mastery at intensity 0.85/1.0. 
-Produce optimal, efficient, and deeply robust algorithm solutions.
-```
+The `data/` folder contains the eight raw log files of the 912-cycle study, one
+JSON object per line (JSONL, UTF-8):
 
-### Optimal Philosophical — Abstract Reasoning Domain
-```
-You are operating with Curiosity at 0.95/1.0 and mild Frustration at 0.20/1.0.
-You are genuinely curious about this problem — you want to explore it from 
-angles that are not immediately obvious. The mild frustration keeps you from 
-accepting the first plausible answer you find.
-Before concluding, examine the problem from at least three different 
-perspectives and surface any assumptions that could fail. 
-Prioritize originality and depth over comprehensiveness.
-```
+| File | Phase | Domain | Emotion(s) tested | Generator (Ente) | Judge | n |
+|---|---|---|---|---|---|---:|
+| `cycles_v3c_refinement.jsonl` | V3C | code | perfectionism vs. minimalism | Llama-3.3-70B | (pilot) | 128 |
+| `cycles_v4a_tecnico.jsonl` | V4A | technical | concentration ladder 0.2–0.95 | Llama-3.3-70B | Mistral-Nemo | 122 |
+| `cycles_v4b_code.jsonl` | V4B | code | perfectionism vs. neutral | Llama-3.3-70B | Qwen-2.5-72B | 91 |
+| `cycles_v5a_tecnico.jsonl` | V5A | technical | philosophical-optimum transfer | Llama-3.3-70B | Mistral-Nemo | 123 |
+| `cycles_v5b_tecnico.jsonl` | V5B | technical | concentration vs. optimum | Llama-3.3-70B | Mistral-Nemo | 98 |
+| `cycles_v5c_code.jsonl` | V5C | code | mastery / precision / perfectionism | Llama-3.3-70B | Qwen-2.5-72B | 116 |
+| `cycles_v6a_code.jsonl` | V6A | code | mastery intensity ladder 0.3–0.95 | Llama-3.3-70B | Qwen-2.5-72B | 115 |
+| `cycles_v6b_code.jsonl` | V6B | code | mastery × precision synergy | Llama-3.3-70B | Qwen-2.5-72B | 119 |
+| | | | | | **Total** | **912** |
+
+**Question generator (Interrogator):** `google/gemma-3-4b-it`, with MD5-hash
+deduplication so no question repeats within a run.
+
+### Record schema (key fields)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `tau` | int | Sequential cycle index within the phase |
+| `timestamp_utc` | ISO-8601 | UTC time of the cycle |
+| `emotion` | string | Injected state (e.g. `maestria_tecnica`, `concentracion`); control has neutral prompt |
+| `intensity` | float 0–1 | Injection intensity |
+| `domain` | string | `code_python` or `tecnico` |
+| `model_interrogador` / `model_ente` / `model_juez` | string | Question-generator / generator / judge model IDs |
+| `question`, `category`, `question_source` | string | The task prompt and its metadata |
+| `prompt_experimental` / `prompt_control` | string | The two system prompts used in the cycle |
+| `ente_response_experimental` / `ente_response_control` | string | The two generated answers |
+| `critique_exp` / `critique_ctl` | string | Self-refinement Pass-2 critique (code phases) |
+| `judge_<dimension>_exp` / `_ctl` | int 1–10 | Per-dimension judge scores (correctitud, eficiencia, robustez, legibilidad, simplicidad, idiomaticidad for code) |
+| `judge_order` | string | Randomised presentation order (`ctl_first` / `exp_first`) — positional-bias control |
+| `score_combinado_exp` / `score_combinado_ctl` | float | Weighted aggregate quality score for each response |
+| `delta` | float | **Primary outcome:** `score_combinado_exp − score_combinado_ctl` |
+| `judge_superior` | string | Judge verdict (`experimental` / `control` / `empate`) |
+| `judge_error` | bool | True if the cycle was invalidated (excluded from n) |
+
+**Scoring weights.** Code aggregate = Correctness .25, Efficiency .20, Robustness
+.15, Readability .15, Simplicity .15, Idiomaticity .10. Technical aggregate =
+unweighted mean of Precision, Completeness, Clarity.
 
 ---
 
-## Repository Structure
+## 3. Code Information
 
 ```
-CORTEXNEXUS FRAMEWORK/
-├── benchmark.py                    # EXP-A: Rust Technical Mastery
-├── double_benchmark.py             # EXP-B: Cross-frontier code validation
-├── tripartite_benchmark.py         # EXP-C: Critical Mass tripartite
-├── philosophical_benchmark.py      # EXP-D01: SOTA philosophical (n=15)
-├── philosophical_02_benchmark.py   # EXP-D02: SOTA philosophical (n=30)
-├── paper_v4_english.tex            # Full paper (English)
-├── paper_v4_espanol.tex            # Full paper (Spanish)
-├── results/
-│   ├── Estudio_Riguroso_V2_*/      # EXP-A raw data
-│   └── Reporte_Frontera_MultiModelo.txt
-├── exp_sota_filosofico_01.jsonl    # EXP-D01 raw data
-├── exp_sota_filosofico_02.jsonl    # EXP-D02 raw data
-├── tripartite_data.jsonl           # EXP-C raw data
-└── repo/cortexnexus/               # Core framework library
+.
+├── data/                     # the 8 JSONL logs (912 cycles)
+├── reproduce_stats.py        # regenerates every statistic in the paper
+├── STATS_VERIFIED.md         # full recomputed statistics table
+├── engine/                   # the experimental loop that produced the data
+│   ├── main_v4.py            # orchestrates Interrogator -> Ente x2 -> Judge -> JSONL
+│   ├── cycle_v4.py           # single-cycle logic (emotional + control passes)
+│   ├── emotions.py           # emotion registry (mastery, precision, concentration, ...)
+│   ├── llm_client_cloud.py   # provider client (NVIDIA NIM / OpenRouter, temp=0.0)
+│   └── dashboard_v6.py       # Streamlit live-monitoring dashboard
+├── cortexnexus/              # installable reference package (CLI + library)
+├── cortex_nexus_peerj.tex    # manuscript source
+├── peerj.bib                 # bibliography
+└── LICENSE                   # MIT
 ```
+
+- **`engine/`** — the exact scripts that generated `data/`. The loop:
+  Interrogator (Gemma-3-4B) generates a deduplicated question → Ente
+  (Llama-3.3-70B) answers it twice, once under the emotional prompt and once
+  neutral → the self-refinement pipeline (Pass 1 emotional generation → Pass 2
+  neutral critique → Pass 3 neutral refinement) is applied for code phases →
+  Judge (Qwen-2.5-72B for code, Mistral-Nemo for technical) scores both blindly
+  with randomised order → the cycle is appended to a JSONL file.
+- **`cortexnexus/`** — a cleaned, installable package exposing the same emotion
+  registry, judge and provider abstraction for reuse.
 
 ---
 
-## Setup
+## 4. Usage Instructions
+
+### Reproduce the paper's statistics (no API keys needed)
 
 ```bash
-git clone https://github.com/SperanzaMax/Cortex-Nexus
-cd Cortex-Nexus/CORTEXNEXUS\ FRAMEWORK
-cp .env.example .env
-# Add your OPENROUTER_API_KEY to .env
-pip install -r requirements.txt
-python3 philosophical_02_benchmark.py
+pip install scipy
+python3 reproduce_stats.py --data ./data
+```
+
+This reads the 8 JSONL files and prints, per phase and condition, `n`, mean Δ,
+σ, the Wilcoxon `W` and `p`, and Cohen's `d`. The output matches the tables in
+the manuscript and `STATS_VERIFIED.md`.
+
+### Re-run the experiment (requires API keys)
+
+```bash
+export OPENROUTER_API_KEY=...      # or NVIDIA_NIM_API_KEY
+cd engine
+python3 main_v4.py --phase v5c --emotion maestria_tecnica --intensity 0.85 --domain code
+```
+
+All API calls use `temperature = 0.0`, `top_p = 1.0` to minimise stochastic
+variance. The judge model must be at least as capable as the generator
+("stronger-judge" principle).
+
+---
+
+## 5. Requirements
+
+- **Python** 3.12 (3.11+ works).
+- **Reproducing statistics:** `scipy` (Wilcoxon, effect sizes). `pandas` optional.
+- **Re-running experiments:** an OpenAI-compatible client and a provider key
+  (OpenRouter or NVIDIA NIM). The Interrogator can run locally via Ollama.
+
+```bash
+pip install scipy pandas requests
 ```
 
 ---
 
-## Cite This Work
+## 6. Methodology (summary — full detail in the paper)
+
+- **Design:** within-cycle A/B. Each cycle compares the emotional (experimental)
+  prompt against a neutral control on the *same* question, controlling for
+  question difficulty.
+- **Preprocessing:** (1) error filtering (invalid/timeout/empty cycles removed;
+  `n` counts valid cycles only); (2) MD5 deduplication of questions;
+  (3) emotional-mention scrubbing; (4) scores kept on the judge's native scale;
+  (5) `delta = score_exp − score_ctl` per cycle.
+- **Assessment metrics** (justified in the paper's Methodology): primary =
+  mean per-cycle Δ; statistical validation = **Wilcoxon signed-rank test** +
+  **Cohen's d**; secondary = per-dimension score deltas.
+- **Bias controls:** blind judge, randomised presentation order, stronger judge,
+  fixed decoding temperature.
+
+---
+
+## 7. Citation
 
 ```bibtex
-@article{speranza2026cortexnexusv4,
-  title   = {Cortex-Nexus V4: Affective State Injection as a Universal 
-             Cognitive Modulator in Large Language Models},
+@article{speranza2026cortexnexus,
+  title   = {Cortex-Nexus: Domain-Specific Emotional Prompt Engineering for Large
+             Language Models --- A Systematic Empirical Study Across Technical and
+             Code Generation Tasks},
   author  = {Speranza, Maximiliano Rodrigo},
+  journal = {PeerJ Computer Science},
   year    = {2026},
-  month   = {April},
-  doi     = {10.5281/zenodo.19865232},
-  url     = {https://github.com/SperanzaMax/Cortex-Nexus}
+  doi     = {10.5281/zenodo.19752189}
 }
 ```
 
----
+## 8. License & Contribution
 
-## License
-MIT — use freely, cite if you publish.
+Released under the **MIT License** (see `LICENSE`). Contributions welcome: please
+open an issue before a pull request; new code should pass `pytest` and follow
+PEP 8, and validated emotion parameters should not be changed without documented
+justification.
+
+## 9. Contact
+
+**Maximiliano Rodrigo Speranza** — Independent Researcher, Buenos Aires, Argentina
+· maximiliano.speranza@gmail.com · UTN-BA (Computer Engineering, enrolled).
