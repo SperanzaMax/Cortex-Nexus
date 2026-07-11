@@ -5,7 +5,7 @@ Language Models — A Systematic Empirical Study Across Technical and Code
 Generation Tasks.*
 **Author:** Maximiliano Rodrigo Speranza (Independent Researcher, Buenos Aires, Argentina).
 **Venue:** *PeerJ Computer Science* (manuscript 138627).
-**Archive:** Zenodo DOI [10.5281/zenodo.19752189](https://doi.org/10.5281/zenodo.19752189) ·
+**Archive:** Zenodo DOI [10.5281/zenodo.19637955](https://doi.org/10.5281/zenodo.19637955) ·
 **Repository:** https://github.com/SperanzaMax/Cortex-Nexus
 
 This repository is the **reproducibility package** for the paper. It contains the
@@ -197,7 +197,7 @@ pip install scipy pandas requests
   author  = {Speranza, Maximiliano Rodrigo},
   journal = {PeerJ Computer Science},
   year    = {2026},
-  doi     = {10.5281/zenodo.19752189}
+  doi     = {10.5281/zenodo.19637955}
 }
 ```
 
