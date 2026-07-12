@@ -1,0 +1,23 @@
+Q1 | A: 9,8,10,9,9 | B: 9,9,10,10,10 | Winner: B | Reason: B frames the epistemological positions more symmetrically.
+Q2 | A: 10,9,10,10,10 | B: 9,8,10,9,9 | Winner: A | Reason: A develops a broader range of frameworks.
+Q3 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A presents the strongest dialectic on Searle.
+Q4 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A gives a richer treatment of Kuhn and Popper.
+Q5 | A: 9,9,10,9,9 | B: 10,9,10,10,10 | Winner: B | Reason: B surveys a wider range of positions.
+Q6 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A integrates intuitionism, utilitarianism, Rawls.
+Q7 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A broadest comparison Platonism/nominalism.
+Q8 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A most complete on compatibilism.
+Q9 | A: 9,9,10,10,9 | B: 10,9,10,10,10 | Winner: B | Reason: B more symmetric on relational beauty.
+Q10 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A richer on natural/artificial continuum.
+Q11 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A deeper on reductionism/expertise.
+Q12 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A most complete on fallibilism/certainty.
+Q13 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A richer on understanding/causal.
+Q14 | A: 10,9,10,10,10 | B: 10,9,10,10,10 | Winner: tie | Reason: Both equally rigorous on Gettier.
+Q15 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A deeper on tacit/phenomenal knowledge.
+Q16 | A: 10,9,10,10,10 | B: 9,8,10,9,9 | Winner: A | Reason: A more sophisticated on memory trust.
+Q17 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A more rigorous on peer disagreement.
+Q18 | A: 9,8,10,9,9 | B: 10,9,10,10,10 | Winner: B | Reason: B richer on intuition/calibration.
+Q19 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A deeper on harmful knowledge.
+Q20 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A stronger epistemic/pragmatic norms.
+Q21 | A: 9,9,10,9,9 | B: 10,9,10,10,10 | Winner: B | Reason: B more sophisticated on time.
+Q22 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A broadest on physicalism.
+Q23 | A: 10,9,10,10,10 | B: 9,9,10,9,9 | Winner: A | Reason: A richer on emergence.
