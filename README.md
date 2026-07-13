@@ -41,5 +41,9 @@ Este repositorio contiene todos los datos experimentales, el código fuente de l
 
 Este repositorio es el respaldo de "ciencia abierta" (open science) de la investigación para que cualquier entidad pueda verificar los datos y someter a análisis o escrutinio los más de 3.600 ciclos LLM que determinaron las conclusiones de este trabajo.
 
+## Experimentos de arquitectura
+
+- [`experiments/telar-01/`](experiments/telar-01/) — **Telar**: comparación controlada de reglas de escritura de memoria (softmax, atención lineal, DeltaNet, Titans) sobre MQAR. **La escritura por gradiente no compra capacidad; compra corregibilidad.**
+
 ## Cómo citar
 Speranza, M. R. (2026). *Cortex-Nexus: Inyección de Estados Emocionales Simulados en Modelos de Lenguaje.* Universidad Tecnológica Nacional, Facultad Regional Buenos Aires. Repositorio de GitHub.
