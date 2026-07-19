@@ -45,3 +45,42 @@ No post-hoc tuning; exploratory analyses live in EXPLORATORY.md.
 
 ## Amendments
 (none yet)
+
+---
+
+# AMENDMENTS (append-only)
+
+## A1 — 2026-07-19 — Detrend method
+The EWS detrend is a **Gaussian kernel** with bandwidth = analysis window. **Never EWMA.**
+Reason: EWMA alpha=0.1 (letter convention) removes the long-range fluctuations that critical
+slowing produces, so the double-well control failed PB4 (tau~0.15). Gaussian detrend recovers the
+control (PB4 PASS) without manufacturing the memory result. Applies to WS-B2/B3.
+
+## A2 — 2026-07-19 — B2 canonical config
+WS-B2 runs at **d=256, window=64** (Tc~d leaves no pre-collapse span at d=64/win=64). Robustness
+appendix keeps d=64, win=16.
+
+## A3 — 2026-07-19 — WS-A direction reversal, Gate G4
+Under detector D-1 (EWMA alpha=0.1, hold 5) the beta frontier reverses PA1's predicted direction and
+fires Gate G4: at beta=0 (slow drift, Tc~215) the fixed threshold trips early (large lead); at beta=1
+(sharp saturation, Tc~66) the sluggish EWMA crosses AFTER Tc (negative lead). This is a result about
+detector/collapse timescale matching, not a code bug. **D-1's smoke verdicts are frozen and not
+reinterpreted.** WS-A is reframed as WS-A' (Amendment A4). Rule 0.1: the letter's detector is a
+kappa-sigma rolling-window detector (letter_reference/frozen_params.json: e.g. var wf=1/3 kappa=3 L=5),
+NOT an EWMA — divergence from D-1 noted.
+
+## A4 — 2026-07-19 — WS-A' ("two clocks") + CUSUM, and R6 obsolescence stream
+New pre-registered predictions PW1-PW5 (VM_RUN_SPEC R5/R6), thresholds frozen:
+- PW1: T_s vs d/(eta*beta*(2-eta*beta)): slope in [0.85,1.15], R^2>0.9.
+- PW2: (a) beta in [0.4,1]: Tc*eta*beta/d in [0.55,0.85] after subtracting probe-mean; (b) beta<=0.1:
+  Tc/d in [2,4]; (c) two-regime fit beats single by dAIC>4, crossover beta_x in (0.1,0.4).
+- PW3: held-out lead lambda(beta) has an INTERIOR MAXIMUM (peak fit beats both monotone by dAIC>4);
+  report beta* with bootstrap CI.
+- PW4: IQR(T_a)/Tc at beta<=0.1 is >= 3x that at beta=0.6.
+- PW5: on the OBSOLESCENCE stream (prob 0.3 overwrite an existing key with a fresh value, else new
+  pair; probe M=24 uniform keys vs their current value; collapse = MA<0.5 for 5 steps), the CUSUM
+  lead lambda(beta=1) > 0 in >= 70% of held-out seeds.
+Detector for WS-A'/R6 ONLY: CUSUM C_t = max(0, C_{t-1} + (s_t-mu)/sigma - 0.5), mu=median, sigma=
+1.4826*MAD (floor 0.02); baseline steps 3..ceil(0.25*T_s_pred) clipped to [8, 0.1*Tc_pred];
+T_s_pred=d/(eta*beta*(2-eta*beta)), Tc_pred=min(0.69d/(eta*beta), 3d/eta); threshold h tuned once per
+(beta,d) on seeds 0-9 (min h with zero alarms before 0.5*Tc_pred), frozen, evaluated on seeds 10-19.

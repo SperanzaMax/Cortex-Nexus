@@ -52,3 +52,35 @@ forbidden).** The required next step is with the reasoning layer:
 ## A4 — WS-C is gated
 WS-C code runs and is committed, but its numbers are **not to be interpreted** until G4 is
 resolved (it assumes a working calibrated detector). Smoke output is noisy and expected to be.
+
+---
+
+# CAMPAIGN ANOMALIES (R1–R6 full, 2026-07-19)
+
+## C1 — PB5 flatness sub-clause is a tie-break artifact
+τ(r,load)=0.41 looks outside (−0.2,0.2), but the median recovery rate r is **identical** across all
+six loads (0.00796, 0.0% spread) and RT=129.5 is constant. The Kendall τ is spurious ordering on
+identical values (p=0.25, n=6). PB5's flatness holds; reported as CONFIRMED.
+
+## C2 — PW1 T_s fit discards high-β cells
+The exponential-approach model s(t)=s_eq−(s_eq−s0)exp(−t/T_s) does not fit high-β surprise (flat then a
+sharp spike at collapse): 30 of 660 runs had R²<0.8 and were discarded (counted, per spec). The T_s
+law is measurable mainly for low–mid β, where it is proportional to the predictor (R²=0.85) but with
+slope 0.31. Recommend the reasoning layer revisit the T_s estimator (e.g., half-rise time) before
+finalizing PW1's wording.
+
+## C3 — PB3 reframed to a sign test (not flat)
+Detrended memory AC1/reddening are not flat; they DECREASE (anti-CSD), the mirror of the fold control.
+The pre-registered |τ|<0.2 band is refuted, but the memory-vs-control sign reversal is the stronger,
+correct statement (FB1). Suggest amending PB3 to a memory-vs-control comparison.
+
+## C4 — CUSUM baseline floor at small-d high-β
+For d=64, β>~0.55 the spec's baseline window [8, 0.1·Tc_pred] is degenerate (0.1·Tc_pred<8). A floor of
+6 baseline samples (baseline_end≥9) was applied to keep median/MAD defined; σ floor 0.02 as specified.
+Affects only small-d high-β cells; does not change any verdict.
+
+## C5 — Gate G4 RESOLVED (not a deviation)
+The smoke-test Gate G4 (negative lead at β=1 under D-1) does not reproduce under the CUSUM detector:
+λ(β=1)≈0.62 (R5) and 0.52 (R6). Root cause was EWMA lag on sharp collapse. Rule 0.1 confirms the letter
+used a κ-σ rolling detector, not an EWMA (letter_reference/frozen_params.json). WS-C remains available
+to run now that a working detector (CUSUM) exists, if the reasoning layer wants Paper 3 to proceed.

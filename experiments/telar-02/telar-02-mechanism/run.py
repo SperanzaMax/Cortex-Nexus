@@ -28,6 +28,14 @@ N_SEEDS = 5 if QUICK else 20
 
 
 # ---------- helpers ----------
+def _resample_norm(centers, y, npts=100):
+    """Resample indicator y(center) onto a common [0,1] normalized-time grid (for FB1)."""
+    c = np.asarray(centers, float)
+    c = (c - c.min()) / (c.max() - c.min() + 1e-12)
+    grid = np.linspace(0, 1, npts)
+    return np.interp(grid, c, np.asarray(y, float)).tolist()
+
+
 def build_memory(d, eta, beta, sigma, n_steps, seed):
     """Run SIM1 to n_steps, return its W and the rng (positioned)."""
     sim = SIM1(d=d, eta=eta, beta=beta, sigma=sigma, seed=seed)
@@ -102,7 +110,8 @@ def run_b3():
     print("[B3] double-well positive control (Gate G1)")
     n = 40000 if QUICK else 200000
     win = 400 if QUICK else 2000
-    taus = dict(ac1=[], variance=[], reddening=[])
+    taus = dict(ac1=[], variance=[], reddening=[], skew=[])
+    traj = dict(ac1=[], variance=[], reddening=[], skew=[])   # normalized-time trajectories (FB1)
     ret_ratios = []
     for seed in range(max(3, N_SEEDS // 2)):
         xs, a_tr = double_well(n_steps=n, seed=seed)
@@ -115,18 +124,20 @@ def run_b3():
         # transition, here a in [0, a*]); the far-from-fold flat region only dilutes tau.
         a_at = a_tr[np.clip(centers, 0, len(a_tr) - 1)]
         approach = a_at > 0.0
-        for key in ('ac1', 'variance', 'reddening'):
+        for key in ('ac1', 'variance', 'reddening', 'skew'):
             c_use = centers[approach]
             y_use = ind[key][approach]
             if len(c_use) > 3:
                 tau, _ = kendall_tau(c_use, y_use)
                 taus[key].append(tau)
+                traj[key].append(_resample_norm(c_use, y_use))
         # perturbation return-time: near fold vs far
         rt_far = _return_time(a_tr[fold_idx] - 0.35, seed)
         rt_near = _return_time(a_tr[fold_idx] - 0.02, seed)
         ret_ratios.append(rt_near / max(rt_far, 1e-9))
     res = {k: float(np.median(v)) for k, v in taus.items()}
     rr = float(np.median(ret_ratios))
+    _save('b3_traj', {k: np.mean(v, axis=0).tolist() for k, v in traj.items() if v})
     print(f"[B3] median Kendall tau  ac1={res['ac1']:+.3f}  var={res['variance']:+.3f}  "
           f"red={res['reddening']:+.3f}   return-ratio(near/far)={rr:.2f}")
     ok = (res['ac1'] > 0.5 and res['variance'] > 0.5 and res['reddening'] > 0.5 and rr > 5)
@@ -162,6 +173,7 @@ def run_b2():
     T = 1200 if QUICK else 2500
     raw_scores, det_scores, cv2_scores, labels = [], [], [], []
     tau_det = dict(ac1=[], skew=[], reddening=[])
+    traj = dict(variance=[], ac1=[], reddening=[], skew=[])   # detrended memory trajectories (FB1)
     for seed in range(N_SEEDS):
         sim = SIM1(d=d, eta=eta, beta=beta, sigma=sigma, seed=seed)
         s, r = sim.run(T)
@@ -188,6 +200,9 @@ def run_b2():
             if pre.sum() > 3:
                 tau, _ = kendall_tau(det['center'][pre], det[key][pre])
                 tau_det[key].append(tau)
+        if pre.sum() > 5:
+            for key in ('variance', 'ac1', 'reddening', 'skew'):
+                traj[key].append(_resample_norm(det['center'][pre], det[key][pre]))
     if len(set(labels)) < 2:
         print("[B2] WARNING: could not form both classes; increase T or d")
         return
@@ -203,6 +218,7 @@ def run_b2():
         fracs[key] = float(np.mean(arr < 0.2)) if len(arr) else np.nan
         print(f"[B2] detrended {key}: frac |tau|<0.2 = {fracs[key]:.2f}")
     _save('b2', [dict(auroc_raw=au_raw, auroc_det=au_det, auroc_cv2=au_cv2, **{f'frac_{k}': v for k, v in fracs.items()})])
+    _save('b2_traj', {k: np.mean(v, axis=0).tolist() for k, v in traj.items() if v})
 
 
 # ---------- B4 scaling law ----------
