@@ -1,0 +1,11 @@
+{
+  "experiment": "VIG\u00cdA-01",
+  "date": "2026-07-19",
+  "preregistration_hash": "1331c62b4d83eb0e27659efc9957d781c6e5525fb875ec749cf43310120f4a40",
+  "verdicts": {
+    "PV2_LEVEL_WARNS": "REFUTED",
+    "PV7_OBSOLESCENCE_SURVIVES": "CONFIRMED"
+  },
+  "v4_lead_mean": 0.5499999999999999,
+  "v5_lead_mean": 0.89
+}

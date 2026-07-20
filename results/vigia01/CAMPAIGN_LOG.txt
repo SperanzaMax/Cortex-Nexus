@@ -1,0 +1,75 @@
+/home/maxi/Disco_de_Guardado/Cortex-Nexus/code/vigia-01/run_vigia_full.py:56: DeprecationWarning: Conversion of an array with ndim > 0 to a scalar is deprecated, and will error in future. Ensure you extract a single element from your array before performing this operation. (Deprecated NumPy 1.25.)
+  positions.append(float(x))
+
+======================================================================
+VIGÍA-01 FULL CAMPAIGN v0→v6
+Mode: QUICK
+======================================================================
+
+[v0] Fold control (TELAR-02 PB4 replica)...
+  Fold control: T=2000, final AC1=0.992 (should be > 0.5)
+
+[v1] Synthetic anisotropy (spectral scan)...
+  V1 anisotropy: 24 runs, saved to V1_aniso.csv
+
+[v2] Full training campaign...
+  Model seed 100...
+  Step   100/1000: loss=4.9920, val_acc=0.002
+  Step   200/1000: loss=4.9909, val_acc=0.003
+  Step   300/1000: loss=4.9913, val_acc=0.005
+  Step   400/1000: loss=4.9950, val_acc=0.002
+  Step   500/1000: loss=4.9929, val_acc=0.004
+  Step   600/1000: loss=4.9893, val_acc=0.002
+  Step   700/1000: loss=4.9925, val_acc=0.003
+  Step   800/1000: loss=4.9918, val_acc=0.001
+  Step   900/1000: loss=4.9911, val_acc=0.002
+  Step  1000/1000: loss=4.9906, val_acc=0.004
+  Model seed 101...
+  Step   100/1000: loss=4.9901, val_acc=0.001
+  Step   200/1000: loss=4.9864, val_acc=0.000
+  Step   300/1000: loss=4.9950, val_acc=0.002
+  Step   400/1000: loss=4.9921, val_acc=0.005
+  Step   500/1000: loss=4.9957, val_acc=0.002
+  Step   600/1000: loss=4.9901, val_acc=0.002
+  Step   700/1000: loss=4.9912, val_acc=0.001
+  Step   800/1000: loss=4.9890, val_acc=0.001
+  Step   900/1000: loss=4.9911, val_acc=0.001
+  Step  1000/1000: loss=4.9927, val_acc=0.001
+  Model seed 102...
+  Step   100/1000: loss=4.9950, val_acc=0.003
+  Step   200/1000: loss=4.9919, val_acc=0.001
+  Step   300/1000: loss=4.9915, val_acc=0.002
+  Step   400/1000: loss=4.9902, val_acc=0.000
+  Step   500/1000: loss=4.9956, val_acc=0.003
+  Step   600/1000: loss=4.9885, val_acc=0.002
+  Step   700/1000: loss=4.9913, val_acc=0.002
+  Step   800/1000: loss=4.9911, val_acc=0.001
+  Step   900/1000: loss=4.9920, val_acc=0.004
+  Step  1000/1000: loss=4.9909, val_acc=0.004
+  V2 Training: accuracies ['0.004', '0.001', '0.004'], Gate V-G2 FAIL
+⚠️  Gate V-G2 FAIL. Continue anyway (R0.6).
+
+[v3] Twin protocol (trained layer recovery)...
+  V3 Twin: 12 runs, saved to V3_twin.csv
+
+[v4] Full saturation campaign (F1')...
+  V4 Saturation: 6 runs, saved to V4_runs.csv
+
+[v5] Full obsolescence campaign (F2')...
+  V5 Obsolescence: 6 runs, saved to V5_runs.csv
+
+[v6] Generating aggregates and summary...
+  V6 Summary: saved to summary.json
+  V6 Report: saved to RESULTS_VIGIA01.md
+
+======================================================================
+✅ CAMPAIGN COMPLETE
+======================================================================
+
+Results summary:
+  - Preregistration frozen: 1331c62b...
+  - V0 gate: PASS
+  - V2 gate: FAIL
+  - Output: results/vigia01/
+
+Next: Review summary.json and RESULTS_VIGIA01.md
