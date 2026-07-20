@@ -1,0 +1,558 @@
+% PeerJ Computer Science -- TELAR-02 / Paper 2 (versión en español)
+% wlpeerj-es class. Referencias compuestas a mano según APA 7.ª ed.
+% (thebibliography con etiquetas natbib autor-año; no requiere pasada de BibTeX).
+\documentclass[lineno]{wlpeerj-es}
+
+% NB: wlpeerj already loads inputenc[utf8] and babel[english]; loading them again
+% clashes. UTF-8 accents render correctly through the class. We add Spanish
+% hyphenation patterns without re-invoking the babel package option.
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+
+\usepackage[hyphens]{url}
+\Urlmuskip=0mu plus 2mu\relax
+
+\keywords{memoria de pesos rápidos, atención lineal, DeltaNet, señales de alerta temprana,
+transiciones críticas, saturación de capacidad, memoria asociativa, memoria en tiempo de prueba}
+
+\title{El colapso de la memoria de pesos rápidos es saturación de capacidad, no una transición
+crítica: por qué la autocorrelación no puede avisar y la autocorrección marca el reloj}
+
+\author[1]{Maximiliano Rodrigo Speranza\thanks{Autor de correspondencia:
+maximiliano.speranza@gmail.com}}
+\affil[1]{Investigador Independiente, Buenos Aires, Argentina}
+
+\begin{abstract}
+Las capas de atención lineal y de regla delta (p.\ ej., DeltaNet, Titans) dotan a los transformers
+de una memoria asociativa de pesos rápidos cuya recuperación se degrada en silencio cuando el
+contexto excede la capacidad de la capa. Un estudio empírico complementario
+\citep{speranza2026surprise} reportó que el residuo de \emph{sorpresa} por token
+$s_t=\lVert v_t - W_{t-1}k_t\rVert$ --- ya calculado dentro de cada escritura de regla delta ---
+provee una alerta temprana de esta degradación a través de su varianza móvil y su nivel medio,
+mientras que su autocorrelación de retardo 1 no lo hace. Aquí explicamos \emph{por qué}, mediante un
+programa de simulación preregistrado (seis bloques de corridas, 20 semillas por configuración, solo
+CPU). Mostramos analítica y numéricamente que la tasa de recuperación tras perturbación de la memoria
+es $r=\eta\beta(2-\eta\beta)/(2d)$ por paso, \emph{independiente de la carga}: no existe un modo
+propio de frenado, de modo que los indicadores clásicos de frenado crítico (autocorrelación,
+enrojecimiento espectral, tendencia de asimetría) no pueden dispararse, mientras que un control de
+bifurcación de pliegue de manual, en la misma cadena de análisis, recupera los indicadores
+canónicos --- autocorrelación de retardo 1, varianza y enrojecimiento --- (Kendall $\tau>0.55$ en
+los tres; razón de tiempo de retorno tras perturbación $=50$). El tiempo de recuperación es plano
+en la carga (razón $=1.00$); la tasa en forma cerrada se confirma con un error del $1.4\%$
+(pendiente $1.014$, $R^2=1.00$); y la discriminabilidad de alerta temprana proviene solo de la
+varianza de nivel medio (cruda; AUROC $0.81$) y no de la estructura de fluctuación detrendada (AUROC
+$0.07$), que de hecho \emph{cae} (anti-frenado), como imagen espejo del control. Además establecemos
+que el colapso obedece a \emph{dos relojes}: un régimen limitado por capacidad $T_c\propto d/(\eta\beta)$
+para $\beta\gtrsim0.3$ y un régimen sin saturación $T_c/d\in[2,4]$ para $\beta\lesssim0.1$, separados
+por un cruce abrupto ($\Delta\mathrm{AIC}=27$). Con un detector CUSUM robusto, el adelanto de la
+alarma es positivo en todo $\beta$ y máximo en los dos extremos, formando un valle cerca de
+$\beta\approx0.20$ en lugar del pico interior que preregistramos; el aviso también precede al colapso
+causado por obsolescencia de claves en vez de por saturación ($7/9$ corridas de validación con
+alarma emitida, $78\%$).
+Como el flujo de sorpresa es un subproducto de la regla de escritura, monitorearlo es gratis y,
+acoplado a olvido o archivado en tiempo de prueba, puede extender el contexto útil de una capa. Todas
+las predicciones se congelaron antes de correr; las predicciones refutadas se reportan junto a las
+confirmaciones. El código, los datos y el hash del preregistro son públicos.
+\end{abstract}
+
+\begin{document}
+\renewcommand{\figurename}{Figura}
+\renewcommand{\tablename}{Tabla}
+\renewcommand{\refname}{Referencias}
+\flushbottom
+\maketitle
+\thispagestyle{empty}
+
+\section{Introducción}
+
+Los modelos de secuencia eficientes modernos reemplazan la atención softmax por un estado recurrente
+que se actualiza en línea. La atención lineal \citep{katharopoulos2020transformers}, su refinamiento
+por regla delta \citep{schlag2021linear,yang2024delta} y los módulos de memoria en tiempo de prueba
+como Titans \citep{behrouz2024titans} mantienen todos un \emph{peso rápido} de valor matricial
+\citep{schmidhuber1992,ba2016fast} que actúa como memoria asociativa clave--valor. Esta memoria tiene
+capacidad finita: una vez que el número de vínculos almacenados supera aproximadamente la dimensión
+del estado, la recuperación de los ítems anteriores se degrada. Es crucial que esta degradación sea
+\emph{silenciosa}: la capa no emite ninguna señal; los tokens posteriores simplemente se computan a
+partir de un estado cada vez más corrupto. Las sondas de recuperación asociativa multiconsulta (MQAR)
+de \citet{arora2023zoology} fueron diseñadas precisamente para exponer este modo de falla.
+
+Un estudio complementario \citep{speranza2026surprise} observó que la información necesaria para
+anticipar esta falla ya está presente, gratis, dentro de la capa. Cada escritura de regla delta
+computa el error de predicción $s_t=\lVert v_t - W_{t-1}k_t\rVert$ --- la \emph{sorpresa} --- antes de
+aplicar la actualización. Ese estudio halló, a lo largo de 347 corridas simuladas, que la
+\emph{varianza} móvil del flujo de sorpresa transfiere como señal de alerta temprana del colapso, y
+que un umbral de alarma fijo requiere la presencia del término de autocorrección de la regla de
+escritura; sin embargo, la autocorrelación de retardo 1 (AC1), el indicador de referencia de la
+literatura de transiciones críticas \citep{scheffer2009early,dakos2012methods}, \emph{no} avisa. Ese
+patrón es desconcertante: en ecología, clima y finanzas, el aumento de la autocorrelación y de la
+varianza son los dos sellos de un punto de inflexión que se aproxima
+\citep{scheffer2012anticipating}. ¿Por qué uno funcionaría aquí y el otro fallaría?
+
+\paragraph{Tesis.} Sostenemos que el colapso de la memoria de pesos rápidos no es en absoluto una
+transición crítica. Es \emph{saturación de capacidad}: la cola determinista del olvido exponencial
+más la interferencia acumulada, sin pérdida de estabilidad dinámica a medida que se acerca la
+transición. El frenado crítico \citep{kuehn2011mathematical} requiere un autovalor de estabilidad que
+se aproxime a la frontera, lo que produce un tiempo de relajación divergente y, por lo tanto, un
+aumento de AC1, del enrojecimiento y de la varianza de las \emph{fluctuaciones}. Mostramos que la
+dinámica linealizada de la memoria nunca se mueve hacia tal frontera: la tasa de retorno es una
+constante de la regla de escritura, independiente de cuán llena esté la memoria. No existe, por lo
+tanto, un modo de frenado que AC1 pueda detectar. Lo que sí aumenta es el nivel \emph{medio} de
+sorpresa, y con él cualquier estadístico --- como la varianza móvil cruda --- que siga a una media a
+la deriva. Este único mecanismo unifica el resultado positivo de la varianza y el resultado negativo
+de AC1 del estudio complementario.
+
+\paragraph{Contribuciones.}
+\begin{enumerate}
+\item Un argumento de contracción de una línea que da la tasa de recuperación independiente de la
+carga $r=\eta\beta(2-\eta\beta)/(2d)$, y su confirmación numérica al $1.4\%$ sobre una grilla
+$(d,\eta,\beta)$ (Sección~\ref{sec:r4}).
+\item Una prueba directa de perturbación--recuperación que muestra que el tiempo de recuperación es
+plano en la carga (sin frenado crítico), validada contra un control de bifurcación de pliegue que sí
+muestra los indicadores canónicos (Secciones~\ref{sec:r1}--\ref{sec:r2}).
+\item Una descomposición que prueba que la discriminabilidad de alerta temprana proviene del nivel
+medio, no de la estructura de fluctuación: la varianza cruda avisa (AUROC $0.81$) mientras que la
+varianza detrendada, el $CV^2$, AC1 y el enrojecimiento no lo hacen --- estos dos últimos de hecho
+\emph{disminuyen} (anti-frenado), la imagen espejo del control (Sección~\ref{sec:r3}).
+\item Una descripción de ``dos relojes'' del momento del colapso, con un régimen limitado por
+capacidad y otro sin saturación separados por un cruce abrupto, y una caracterización de cuándo la
+alarma gratuita de sorpresa tiene adelanto positivo (Secciones~\ref{sec:r5}--\ref{sec:r6}).
+\item Una consecuencia práctica para las capas desplegadas: como el residuo de sorpresa es un
+subproducto de la escritura, monitorearlo no cuesta nada y, acoplado a olvido o archivado en tiempo de
+prueba, puede extender el contexto útil (Figura~\ref{fig:transformer}).
+\end{enumerate}
+Todas las predicciones se congelaron en un preregistro (SHA-256 en la Sección~\ref{sec:methods});
+reportamos las predicciones refutadas con el mismo cuidado que las confirmaciones.
+
+\section{Materiales y Métodos}
+\label{sec:methods}
+
+\subsection{Simulador canónico (SIM-1)}
+Estudiamos una memoria asociativa lineal de pesos rápidos con estado $W\in\mathbb{R}^{d\times d}$. En
+cada paso llega un par clave--valor $(k_t,v_t)$, con $k_t,v_t$ muestreados i.i.d.\ uniformes sobre la
+esfera unitaria en $\mathbb{R}^d$; el valor observado lleva ruido $\sigma=0.05$ y se renormaliza. La
+regla de escritura, con fuerza de corrección $\beta\in[0,1]$ y tasa $\eta$, es
+\begin{equation}
+s_t=\lVert v_t - W_{t-1}k_t\rVert_2,\qquad
+W_t = W_{t-1} + \eta\,(v_t-\beta W_{t-1}k_t)\,k_t^{\top},
+\label{eq:write}
+\end{equation}
+donde $s_t$ es la sorpresa, computada antes de la escritura y por lo tanto gratis. Con $\beta=1,\eta=1$
+se recupera la regla delta exacta \citep{widrow1960,yang2024delta} (almacenamiento de un solo disparo),
+mientras que $\beta=0$ es acumulación puramente hebbiana. Valores por defecto: $d=64$, $\eta=1$,
+$\beta=1$ salvo indicación en contrario, $\sigma=0.05$, longitud de flujo $T=2000$, semillas
+$\{0,\dots,19\}$. El conjunto de sondas son los
+primeros $\lceil d/2\rceil$ pares escritos; el puntaje de recuperación $R(t)$ es su similitud coseno
+media $\cos(W_tk_i,v_i)$, y el tiempo de colapso $T_c$ es el primer paso en que $R(t)<0.5$ durante
+diez pasos consecutivos.
+
+\subsection{El argumento de contracción}
+\label{sec:contraction}
+Tómense dos memorias $W,W'$ que reciben el flujo idéntico y sea $\delta=W-W'$. El término de forzado
+$\eta v k^{\top}$ se cancela, de modo que $\delta_t=\delta_{t-1}(I-\eta\beta k_tk_t^{\top})$. Con
+claves unitarias isotrópicas $\mathbb{E}[kk^{\top}]=I/d$, $\mathbb{E}\lVert\delta_t\rVert_F^2$ se
+contrae por el factor $1-\eta\beta(2-\eta\beta)/d$ por paso; a primer orden, la norma se recupera
+entonces a la \emph{tasa de recuperación de norma} por paso
+\begin{equation}
+r=\frac{\eta\beta(2-\eta\beta)}{2d}.
+\label{eq:rate}
+\end{equation}
+Esta tasa es una constante de la regla de escritura: es idéntica con carga $0.1\,d$ y con carga
+$1.5\,d$. En consecuencia, no hay un modo de frenado, y como las innovaciones son i.i.d., las
+fluctuaciones de sorpresa detrendadas son casi blancas a cualquier carga. Los indicadores de frenado
+crítico que leen la estructura de fluctuación no pueden, por lo tanto, avisar; solo pueden hacerlo los
+estadísticos de nivel medio.
+
+\subsection{Detectores}
+Se usan dos detectores. \textbf{D-1} (la familia de referencia del estudio complementario) es un
+detector $\kappa$-sigma de ventana móvil: se estiman una media y una desviación estándar de base en
+una ventana temprana, y una alarma se dispara cuando un estadístico móvil supera media~$+\kappa\sigma$
+durante $L$ pasos consecutivos (los parámetros congelados de \citealp{speranza2026surprise} se
+reproducen en nuestro repositorio). \textbf{CUSUM} \citep{page1954continuous} acumula
+$C_t=\max(0,\,C_{t-1}+(s_t-\hat\mu)/\hat\sigma-0.5)$ con $\hat\mu$ la mediana y
+$\hat\sigma=1.4826\cdot\mathrm{MAD}$ (piso $0.02$) de una base temprana; el umbral $h$ se ajusta una
+vez por configuración en semillas de calibración (el menor $h$ sin alarma antes de la mitad del tiempo
+de colapso predicho) y se evalúa en semillas retenidas. El adelanto es $\lambda=(T_c-T_a)/T_c$.
+
+\subsection{Indicadores de alerta temprana y detrendado}
+Sobre ventanas deslizantes computamos varianza, coeficiente de variación al cuadrado $CV^2$,
+autocorrelación de retardo 1, asimetría y potencia de baja frecuencia (enrojecimiento), siguiendo la
+convención estándar de señales de alerta temprana \citep{dakos2012methods}. El detrendado usa un
+núcleo gaussiano de ancho de banda igual a la ventana de análisis; una media móvil exponencial rápida
+elimina las fluctuaciones de muy largo alcance que produce el frenado crítico y, por lo tanto,
+\emph{no} se usa (esto se estableció como una enmienda tras fallar el control positivo bajo detrendado
+por media móvil exponencial; véase la Sección~\ref{sec:r2}).
+
+\subsection{Control positivo y flujo de obsolescencia}
+El control positivo es un pozo doble sobreamortiguado con una inclinación rampada linealmente,
+$x_{t+1}=x_t+\Delta t(-x^3+x+a_t)+\sigma\sqrt{\Delta t}\,\xi_t$, $\Delta t=0.01$, $\sigma=0.05$,
+$a:-0.5\to+0.5$ rampada linealmente a lo largo de $200{,}000$ pasos (ventana de análisis: $2000$
+pasos), pliegue en $a^\star=2/(3\sqrt3)\approx0.385$; debe exhibir frenado crítico para que la
+cadena de análisis sea confiable. El flujo de \emph{obsolescencia} reemplaza la saturación de
+capacidad por una falla impulsada por la carga: en cada paso, con probabilidad $0.3$ se reasigna un
+valor fresco a una clave ya escrita; el sondeo muestrea $M=24$ claves escritas contra su valor vigente,
+y el colapso es una recuperación de media móvil por debajo de $0.5$ sostenida durante cinco pasos.
+
+\subsection{Estadística y preregistro}
+Todas las pruebas son no paramétricas: Wilcoxon de rangos con signo (pareado), $U$ de Mann--Whitney (no
+pareado), Kendall $\tau$ (tendencias), Spearman $\rho$ (correlaciones); la multiplicidad se controla
+con Holm--Bonferroni \citep{holm1979simple} dentro de cada familia de predicciones; los tamaños de
+efecto llevan intervalos de confianza bootstrap del $95\%$ con $10{,}000$ remuestreos a nivel de
+semilla \citep{efron1993introduction}. Las semillas son la unidad de análisis. Los veredictos de
+las predicciones usan exactamente \textsc{confirmada}/\textsc{refutada}/\textsc{ambigua}; los
+controles de compuerta sobre la propia cadena (el control positivo) se reportan como
+\textsc{pasa}/\textsc{falla}. El conjunto completo de predicciones, umbrales y plan de análisis se
+congeló antes de correr; el SHA-256 del preregistro es \texttt{97d799f8\ldots} (original) y
+\texttt{117d8ddf\ldots} (con enmiendas A1--A4, solo por adición; hashes completos en la sección de
+Disponibilidad de Datos). Ningún parámetro se ajustó a posteriori para rescatar una predicción.
+
+\section{Resultados}
+
+La Tabla~\ref{tab:verdicts} resume todos los veredictos preregistrados. Seis predicciones se confirman
+(el mecanismo de saturación y la ley de colapso de dos relojes); cuatro se refutan, cada una en una
+dirección informativa que se discute abajo.
+
+\begin{table}[H]
+\centering
+\caption{Veredictos preregistrados. IC: bootstrap $95\%$. Las predicciones refutadas son
+informativas (véase el texto).}
+\label{tab:verdicts}
+\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+ID & Predicción (breve) & Valor [IC 95\%] & Umbral & Veredicto \\
+\midrule
+PB1 & Recuperación plana en carga & razón RT $=1.00$ & $<2$ & \textsc{confirmada} \\
+PB4 & El control muestra frenado & $\tau\,0.57/0.57/0.56$; ret.\ $50$ & $\tau>.5$, $>5$ & \textsc{pasa} \\
+PB2 & La varianza es un efecto de media & AUROC $0.81/0.07/0.02$ & cruda$\ge.8$, det$\le.6$ & \textsc{confirmada} \\
+PB3 & Tendencias de fluctuación planas & ac1/enr $0\%$; asim $60\%$ & $\ge80\%$ & \textsc{refutada}$^{\dagger}$ \\
+PB5 & Tasa $=\eta\beta(2-\eta\beta)/2d$ & pendiente $1.014$ [$1.013,1.021$] & $[.7,1.3]$, $R^2>.8$ & \textsc{confirmada} \\
+PW1 & $T_s\propto d/(\eta\beta(2-\eta\beta))$ & pendiente $0.31$, $R^2\,0.85$ & $[.85,1.15]$, $R^2>.9$ & \textsc{refutada}$^{\dagger}$ \\
+PW2 & Reloj de colapso de dos regímenes & $\Delta$AIC$=27$, $\beta_x=0.30$ & véase texto & \textsc{confirmada} \\
+PW3 & Adelanto $\lambda(\beta)$ máximo interior & valle en $\beta\approx0.20$ & pico $\Delta$AIC$>4$ & \textsc{refutada}$^{\ddagger}$ \\
+PW4 & Razón IQR$(T_a)/T_c$ $\ge3\times$ & $1.86\times$ & $\ge3$ & \textsc{refutada}$^{\dagger}$ \\
+PW5 & Adelanto en obsolescencia $>0$ & $7/10$ (70%); mediana $\lambda=0.52$ & $\ge70\%$ & \textsc{confirmada} \\
+\bottomrule
+\end{tabular}\\[2pt]
+\footnotesize $^{\dagger}$refutada como se enunció pero direccionalmente favorable;
+$^{\ddagger}$refutada con la estructura opuesta (un mínimo interior).
+\end{table}
+
+\subsection{Sin frenado crítico: la recuperación es plana en la carga (PB1)}
+\label{sec:r1}
+Con el protocolo de gemelos (patada $\varepsilon=0.1\lVert W\rVert_F$, tiempo de recuperación hasta que
+$\lVert\delta\rVert$ cae por debajo de $1/e$), el tiempo de recuperación mediano es \emph{idéntico} en
+toda fracción de carga de $0.25\,d$ a $1.1\,d$ (RT $=129.5$ pasos; razón RT$(0.9)/$RT$(0.25)=1.00$;
+Figura~\ref{fig:fb23}a). Una bifurcación de pliegue cerca de su punto de inflexión mostraría que esta
+razón diverge; aquí no se mueve. \textbf{PB1 confirmada.}
+
+\subsection{La cadena detecta frenado donde existe (PB4)}
+\label{sec:r2}
+En el control de pozo doble, la misma cadena de indicadores detrendados da Kendall $\tau=+0.574$ (AC1),
+$+0.573$ (varianza) y $+0.557$ (enrojecimiento) antes de la inflexión, y la razón de tiempo de retorno
+cerca/lejos del pliegue es $50$ (Figura~\ref{fig:fb14}, azul). \textbf{PB4 pasa}: la cadena detecta el
+frenado crítico de manual donde existe, así que los negativos de la memoria son confiables. (Bajo un
+detrendado por media móvil exponencial rápida el control falló esta prueba, $\tau\approx0.15$; se
+adoptó el detrendado gaussiano, que preserva las fluctuaciones de largo alcance, como enmienda
+congelada.)
+
+\subsection{Solo el nivel medio avisa; las fluctuaciones caen (PB2, PB3)}
+\label{sec:r3}
+Con $d=256$ (elegido para que el tramo previo al colapso exceda la ventana), el AUROC de alerta
+temprana de la varianza móvil cruda es $0.810$, mientras que la varianza detrendada y el $CV^2$ son
+$0.074$ y $0.021$ --- esencialmente anti-predictivos (Figura~\ref{fig:fb14}, barras). El AUROC
+crudo supera su umbral preregistrado de $0.8$ por un margen estrecho; el veredicto descansa en el
+contraste de un orden de magnitud con los estadísticos detrendados. \textbf{PB2
+confirmada}: solo el estadístico de nivel medio avisa. Esto unifica los hallazgos de varianza positiva
+y de AC1 negativa del estudio complementario bajo un solo mecanismo. PB3, sin embargo, está
+\textbf{refutada como se enunció pero en una dirección más fuerte}: la AC1 y el enrojecimiento
+detrendados de la memoria no son planos --- \emph{disminuyen} monótonamente (Kendall $|\tau|\ge0.2$,
+negativo), la imagen espejo del control de pliegue, que aumenta (Figura~\ref{fig:fb14}, panel). La
+memoria no solo no muestra frenado crítico; muestra \emph{anti}-frenado, a medida que las innovaciones
+se blanquean mientras se llena la capacidad. Recomendamos que la banda preregistrada $|\tau|<0.2$ sea
+reemplazada por una prueba de signo memoria-versus-control.
+
+\subsection{La tasa en forma cerrada es exacta (PB5)}
+\label{sec:r4}
+Al regresar la tasa de recuperación de norma medida por paso sobre el predictor
+$\eta\beta(2-\eta\beta)/(2d)$ a lo largo de $d\in\{32,64,128\}$, $\eta\in\{0.5,1\}$,
+$\beta\in\{0.25,0.5,1\}$ se obtiene pendiente $1.014$ (IC $95\%$ $[1.013,1.021]$) y $R^2=1.000$
+(Figura~\ref{fig:fb23}b). Dentro de cada celda la tasa es plana en la carga (la $r$ medida es idéntica
+en todas las fracciones de carga hasta el último dígito significativo). La pendiente supera $1$ en
+un $1.4\%$ (el IC excluye $1.000$) por una razón conocida: $r$ se estima como tasa logarítmica de
+decaimiento, cuyo valor exacto por paso es
+$-\tfrac{1}{2}\ln\!\bigl(1-\eta\beta(2-\eta\beta)/d\bigr)$, del cual la Ecuación~\ref{eq:rate} es
+la aproximación de primer orden; al regresar la tasa medida sobre este predictor exacto la
+pendiente es $0.999$, de modo que el exceso del $1.4\%$ es el término de segundo orden del
+estimador, no error de medición. \textbf{PB5 confirmada}: el álgebra de una línea de la
+Sección~\ref{sec:contraction} es exacta una vez contabilizado el término de segundo orden del
+estimador. Este es el núcleo cuantitativo de la explicación por saturación.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{FB2.png}\hfill
+\includegraphics[width=0.49\linewidth]{FB3.png}
+\caption{(a) El tiempo de recuperación es plano en la carga de memoria (PB1): no hay modo de frenado.
+(b) La tasa de recuperación de norma medida cae sobre la predicción en forma cerrada
+$r=\eta\beta(2-\eta\beta)/(2d)$ en toda la grilla $(d,\eta,\beta)$ (PB5; pendiente $1.014$,
+$R^2=1.00$).}
+\label{fig:fb23}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth]{FB1.png}\\[4pt]
+\includegraphics[width=0.49\linewidth]{FB4.png}
+\caption{Arriba: los indicadores de alerta temprana detrendados \emph{aumentan} en el control de
+pliegue (azul) pero \emph{caen} en la memoria (ámbar) --- anti-frenado, lo opuesto al frenado crítico
+(PB3). Abajo: solo la varianza cruda (de nivel medio) discrimina la ventana previa al colapso; la
+varianza detrendada y el $CV^2$ son mudos (PB2).}
+\label{fig:fb14}
+\end{figure}
+
+\subsection{Dos relojes gobiernan el colapso (PW1--PW4)}
+\label{sec:r5}
+Medimos una escala temporal de sorpresa $T_s$ (ajuste de aproximación exponencial a la sorpresa
+suavizada) y el tiempo de colapso $T_c$ sobre $\beta\in\{0,0.05,0.1,0.2,\dots,1\}\times
+d\in\{64,128,256\}$, leyendo la alarma con el detector CUSUM.
+
+\emph{Reloj de colapso (PW2, confirmada).} El tiempo de colapso tiene dos regímenes
+(Figura~\ref{fig:pwf23}a): para $\beta\in[0.4,1]$, $T_c\,\eta\beta/d=0.730$ [$0.708,0.746$] --- la ley
+limitada por capacidad $T_c\propto d/(\eta\beta)$; para $\beta\le0.1$, $T_c/d=2.75$
+[$2.69,2.84]\in[2,4]$ --- un régimen sin saturación. Un ajuste de dos regímenes supera al de un solo
+régimen por $\Delta\mathrm{AIC}=27$ con cruce $\beta_x=0.30$. Este es el resultado positivo central del
+bloque.
+
+\emph{Reloj de sorpresa (PW1, refutada como se enunció).} La $T_s$ medida correlaciona con el predictor
+$d/(\eta\beta(2-\eta\beta))$ ($R^2=0.85$) pero con pendiente $0.31$, no $\approx1$: el reloj de sorpresa
+es proporcional al reloj de contracción pero aproximadamente tres veces más rápido
+(Figura~\ref{fig:pwf14}a). Treinta de las $330$ corridas retenidas con $\beta>0$ (todas de $\beta$
+alto) se descartaron por ajustes exponenciales pobres ($R^2<0.8$), donde la sorpresa es
+plana-luego-pico en vez de una aproximación limpia.
+
+\emph{Estructura del adelanto (PW3, refutada con estructura opuesta).} El adelanto CUSUM retenido
+$\lambda(\beta)$ no tiene máximo interior; tiene un \emph{mínimo} interior (un valle) cerca de
+$\beta\approx0.20$, que sube hacia ambos extremos ($\lambda:0.44\to0.20\to0.62$ de $\beta=0$ a $1$;
+Figura~\ref{fig:pwf14}b). Dos regímenes de buen adelanto --- deriva hebbiana en $\beta\to0$ y
+saturación abrupta pero detectable por CUSUM en $\beta\to1$ --- flanquean una zona muerta. Es notable
+que, bajo CUSUM, el adelanto en $\beta=1$ es fuertemente positivo ($\lambda\approx0.62$), revirtiendo un
+adelanto negativo obtenido con un detector basado en media móvil exponencial durante una corrida
+preliminar; la falla anterior era un artefacto de retardo del detector ante un colapso abrupto, no
+física, en consonancia con el uso, en el estudio complementario, de un detector $\kappa$-sigma de
+ventana móvil en vez de una media móvil exponencial. \emph{Dispersión temporal (PW4, refutada,
+direccional)}: IQR$(T_a)/T_c$ es mayor con $\beta$ bajo ($0.89$) que con $\beta=0.6$ ($0.48$), una
+razón de $1.86$ en vez del $\ge3$ preregistrado.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{PWF2.png}\hfill
+\includegraphics[width=0.49\linewidth]{PWF3.png}
+\caption{(a) El reloj de colapso tiene dos regímenes: sin saturación ($T_c/d\in[2,4]$) con $\beta$ bajo
+y limitado por capacidad ($T_c\,\eta\beta/d\approx$ const) con $\beta$ más alto (PW2). (b) El adelanto
+de alarma retenido es un valle, no un pico: ambos extremos de $\beta$ dan el aviso más temprano (PW3).}
+\label{fig:pwf23}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{PWF1.png}\hfill
+\includegraphics[width=0.49\linewidth]{PWF4.png}
+\caption{(a) La escala temporal de sorpresa $T_s$ es proporcional al predictor de contracción pero
+alrededor de tres veces más rápida (PW1). (b) Dispersión temporal de la alarma IQR$(T_a)/T_c$ versus
+$\beta$ (PW4).}
+\label{fig:pwf14}
+\end{figure}
+
+\subsection{El aviso sobrevive al colapso por obsolescencia (PW5)}
+\label{sec:r6}
+Cuando el colapso es impulsado por obsolescencia de claves en vez de por saturación, la alarma
+CUSUM se emite en $9$ de $10$ corridas retenidas en $\beta=1$ y su adelanto es positivo en $7$ de
+esas $9$ ($78\%$; mediana $\lambda=0.52$). Contando conservadoramente como fallo la única corrida
+sin alarma, la fracción es $7/10=70\%$, que sigue cumpliendo el umbral preregistrado de $\ge70\%$.
+En $\beta=0.6$ la alarma también se emite en $9/10$ corridas (mediana $\lambda=0.38$;
+Figura~\ref{fig:pwf5}). \textbf{PW5 confirmada}: la alarma de sorpresa no es un
+artefacto del flujo de saturación de capacidad y también precede a la falla impulsada por la carga.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\linewidth]{PWF5.png}
+\caption{Flujo de obsolescencia, $\beta=1$: la alarma de sorpresa (ámbar) se dispara antes de que la
+recuperación (oscuro) cruce el umbral de colapso (PW5).}
+\label{fig:pwf5}
+\end{figure}
+
+\section{Discusión}
+
+\paragraph{Qué familias de alerta temprana pueden funcionar aquí.} Nuestro hallazgo central
+particiona la caja de herramientas de alerta temprana para memorias limitadas por capacidad. Los
+indicadores que leen el \emph{nivel medio} de la sorpresa (varianza cruda, el nivel mismo) avisan,
+porque la media deriva a medida que se acumula la interferencia. Los indicadores que leen la
+\emph{estructura de fluctuación} (AC1, enrojecimiento, tendencia de asimetría, $CV^2$) no pueden
+avisar, porque no hay un modo de frenado que los infle --- y, empíricamente, se mueven en la dirección
+del anti-frenado. Esto es un enunciado estructural, no un artefacto de ajuste: se sigue de la
+independencia de la carga de la tasa de recuperación (Ecuación~\ref{eq:rate}) y se confirma contra un
+control en el que la misma cadena recupera los indicadores canónicos. También predice que quienes
+porten detectores de puntos de inflexión al por mayor desde la ecología o las finanzas hacia las
+memorias de pesos rápidos deben esperar que los basados en autocorrelación fallen.
+
+\paragraph{Dos relojes y el valle del adelanto.} El momento del colapso está gobernado por la
+capacidad cuando la autocorrección es fuerte ($T_c\propto d/(\eta\beta)$) y por un proceso más lento,
+sin saturación, cuando la autocorrección es débil. La utilidad de la alarma refleja esto: es máxima en
+ambos extremos y mínima en el régimen intermedio, donde el aumento de la sorpresa no es ni una deriva
+limpia (como en el límite hebbiano) ni un borde de saturación abrupto y fácil de detectar (como en el
+límite delta). Es sugestivo que el valle del adelanto ($\beta\approx0.20$) quede junto al cruce de
+regímenes del reloj de colapso ($\beta_x=0.30$): la zona muerta de la alarma coincide con la
+transición entre los dos relojes. La lectura práctica es que la elección del detector debe
+adecuarse a la escala temporal
+del colapso --- una media móvil exponencial se retrasa ante un colapso abrupto, mientras que un CUSUM o
+una prueba $\kappa$-sigma de ventana móvil no.
+
+\paragraph{Implicaciones para capas desplegadas.} DeltaNet \citep{yang2024delta} y Titans
+\citep{behrouz2024titans} ya computan el residuo de sorpresa en cada token; la compuerta de olvido
+aprendida de Titans es, en efecto, una respuesta cableada a él. Nuestros resultados dicen que leer esta
+señal gratuita produce una alerta temprana de falla de capacidad, y que actuar sobre ella --- por
+desalojo, olvido o archivado del estado --- puede extender el contexto útil de la capa
+(Figura~\ref{fig:transformer}). Como la señal es un subproducto de la escritura, el costo de
+monitorearla es cero.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\linewidth]{transformer_comparison_es.png}
+\caption{Cómo actúa el mecanismo en las capas de pesos rápidos actuales versus con el monitor de
+sorpresa. \textbf{Izquierda:} en las capas DeltaNet/atención lineal de hoy, la precisión de
+recuperación sobre todo el contexto colapsa en silencio una vez que se excede la capacidad; el residuo
+de sorpresa se computa pero se descarta. \textbf{Derecha:} monitorear el mismo residuo gratuito
+levanta una alerta temprana antes de que falle la recuperación; un paso de desalojo/olvido disparado
+por la sorpresa (el análogo desplegado es la compuerta de Titans) extiende el contexto útil. Las curvas
+son dinámica de flujo real de SIM-1.}
+\label{fig:transformer}
+\end{figure}
+
+\paragraph{Limitaciones.} La memoria es lineal, las claves isotrópicas y la escala es la de una única
+capa simulada en vez de una red entrenada; el puente hacia capas DeltaNet/Titans instrumentadas sobre
+MQAR es el paso siguiente natural y queda como trabajo futuro. Cuatro de nuestras diez predicciones
+fueron refutadas; hemos reportado cada una y argumentado que ninguna respalda una explicación por
+transición crítica. La ley de la escala temporal de sorpresa (PW1) se cumple solo en proporcionalidad,
+no con pendiente unitaria, y nuestro estimador de aproximación exponencial falla para la sorpresa de
+$\beta$ alto; un estimador de tiempo de medio ascenso puede ser preferible. El pico de adelanto
+preregistrado (PW3) fue de hecho un valle --- una afirmación más limpia, pero por confirmar en capas
+entrenadas.
+
+\section{Conclusión}
+El colapso de la memoria de pesos rápidos es saturación de capacidad, no una transición crítica. La
+tasa de recuperación es una constante de la regla de escritura independiente de la carga, así que la
+autocorrelación y los demás indicadores de alerta temprana basados en fluctuaciones no pueden
+dispararse, mientras que el nivel medio de sorpresa --- y la varianza cruda que lo sigue --- sí pueden.
+La autocorrección marca el reloj: fabrica la línea de base plana que hace legible el aumento del nivel
+medio, y selecciona entre un régimen de colapso limitado por capacidad y otro sin saturación. El flujo
+de sorpresa necesario para explotar esto ya está computado dentro de cada capa de regla delta, así que
+monitorearlo es gratis y puede extender el contexto útil en tiempo de prueba.
+
+\section*{Disponibilidad de Datos}
+Todo el código, el preregistro congelado, las salidas por corrida, los CSV agregados y los scripts
+de generación de figuras están disponibles en
+\url{https://github.com/SperanzaMax/fast-weight-memory-saturation} (con espejo en el repositorio
+Cortex-Nexus, rama \texttt{experiment/telar-02}, commit \texttt{0cc3c1e}) y archivados en Zenodo
+junto al estudio complementario \citep{speranza2026surprise}. Los hashes SHA-256 del preregistro
+son, original:
+\begin{center}\footnotesize\texttt{97d799f88ce710fef449193cc19335a68415eb565292e6b9ff64b433b4ef1bd2}\end{center}
+y enmendado (solo por adición, A1--A4):
+\begin{center}\footnotesize\texttt{117d8ddfe251236d7b945d3490b7985b6baf837041f161f3e3cceebae22a3540}\end{center}
+Los identificadores internos de los paneles de las figuras (FB1--FB4, PW-F1--PW-F5) corresponden a
+los archivos de figuras del repositorio.
+
+\section*{Intereses en Competencia}
+El autor es un investigador independiente sin afiliación institucional al momento de este trabajo y
+declara no tener intereses en competencia.
+
+\section*{Financiamiento}
+Esta investigación no recibió financiamiento externo; todo el cómputo fue solo en CPU y autofinanciado.
+
+\section*{Contribuciones del Autor}
+Maximiliano R.\ Speranza concibió y diseñó el estudio, escribió el software, corrió los experimentos,
+analizó los datos, preparó las figuras y escribió el manuscrito.
+
+\begin{thebibliography}{}
+\setlength{\bibsep}{3pt}
+
+\bibitem[Arora et~al.(2023)]{arora2023zoology}
+Arora, S., Eyuboglu, S., Timalsina, A., Johnson, I., Poli, M., Zou, J., Rudra, A. y R\'e, C.
+(2023). \emph{Zoology: Measuring and improving recall in efficient language models}. arXiv.
+\url{https://doi.org/10.48550/arXiv.2312.04927}
+
+\bibitem[Ba et~al.(2016)]{ba2016fast}
+Ba, J., Hinton, G.~E., Mnih, V., Leibo, J.~Z. y Ionescu, C. (2016). Using fast weights to attend
+to the recent past. \emph{Advances in Neural Information Processing Systems}, \emph{29}.
+
+\bibitem[Behrouz et~al.(2024)]{behrouz2024titans}
+Behrouz, A., Zhong, P. y Mirrokni, V. (2024). \emph{Titans: Learning to memorize at test time}.
+arXiv. \url{https://doi.org/10.48550/arXiv.2501.00663}
+
+\bibitem[Dakos et~al.(2012)]{dakos2012methods}
+Dakos, V., Carpenter, S.~R., Brock, W.~A., Ellison, A.~M., Guttal, V., Ives, A.~R., K\'efi, S.,
+Livina, V., Seekell, D.~A., van Nes, E.~H. y Scheffer, M. (2012). Methods for detecting early
+warnings of critical transitions in time series illustrated using simulated ecological data.
+\emph{PLoS ONE}, \emph{7}(7), Artículo e41010. \url{https://doi.org/10.1371/journal.pone.0041010}
+
+\bibitem[Efron y Tibshirani(1993)]{efron1993introduction}
+Efron, B. y Tibshirani, R.~J. (1993). \emph{An introduction to the bootstrap}. Chapman \&
+Hall/CRC.
+
+\bibitem[Holm(1979)]{holm1979simple}
+Holm, S. (1979). A simple sequentially rejective multiple test procedure. \emph{Scandinavian
+Journal of Statistics}, \emph{6}(2), 65--70.
+
+\bibitem[Katharopoulos et~al.(2020)]{katharopoulos2020transformers}
+Katharopoulos, A., Vyas, A., Pappas, N. y Fleuret, F. (2020). Transformers are RNNs: Fast
+autoregressive transformers with linear attention. \emph{Proceedings of Machine Learning
+Research}, \emph{119}, 5156--5165.
+
+\bibitem[Kuehn(2011)]{kuehn2011mathematical}
+Kuehn, C. (2011). A mathematical framework for critical transitions: Bifurcations, fast--slow
+systems and stochastic dynamics. \emph{Physica D: Nonlinear Phenomena}, \emph{240}(12),
+1020--1035. \url{https://doi.org/10.1016/j.physd.2011.02.012}
+
+\bibitem[Page(1954)]{page1954continuous}
+Page, E.~S. (1954). Continuous inspection schemes. \emph{Biometrika}, \emph{41}(1--2), 100--115.
+\url{https://doi.org/10.1093/biomet/41.1-2.100}
+
+\bibitem[Scheffer et~al.(2009)]{scheffer2009early}
+Scheffer, M., Bascompte, J., Brock, W.~A., Brovkin, V., Carpenter, S.~R., Dakos, V., Held, H., van
+Nes, E.~H., Rietkerk, M. y Sugihara, G. (2009). Early-warning signals for critical transitions.
+\emph{Nature}, \emph{461}(7260), 53--59. \url{https://doi.org/10.1038/nature08227}
+
+\bibitem[Scheffer et~al.(2012)]{scheffer2012anticipating}
+Scheffer, M., Carpenter, S.~R., Lenton, T.~M., Bascompte, J., Brock, W., Dakos, V., van de Koppel,
+J., van de Leemput, I.~A., Levin, S.~A., van Nes, E.~H., Pascual, M. y Vandermeer, J. (2012).
+Anticipating critical transitions. \emph{Science}, \emph{338}(6105), 344--348.
+\url{https://doi.org/10.1126/science.1225244}
+
+\bibitem[Schlag et~al.(2021)]{schlag2021linear}
+Schlag, I., Irie, K. y Schmidhuber, J. (2021). Linear transformers are secretly fast weight
+programmers. \emph{Proceedings of Machine Learning Research}, \emph{139}, 9355--9366.
+
+\bibitem[Schmidhuber(1992)]{schmidhuber1992}
+Schmidhuber, J. (1992). Learning to control fast-weight memories: An alternative to dynamic
+recurrent networks. \emph{Neural Computation}, \emph{4}(1), 131--139.
+\url{https://doi.org/10.1162/neco.1992.4.1.131}
+
+\bibitem[Speranza(2026)]{speranza2026surprise}
+Speranza, M.~R. (2026). \emph{The surprise stream warns before fast-weight memory collapses ---
+and its autocorrelation does not} [Preprint]. Zenodo.
+\url{https://doi.org/10.5281/zenodo.21385806}
+
+\bibitem[Widrow y Hoff(1960)]{widrow1960}
+Widrow, B. y Hoff, M.~E. (1960). Adaptive switching circuits. \emph{IRE WESCON Convention
+Record}, \emph{4}, 96--104.
+
+\bibitem[Yang et~al.(2024)]{yang2024delta}
+Yang, S., Wang, B., Zhang, Y., Shen, Y. y Kim, Y. (2024). Parallelizing linear transformers with
+the delta rule over sequence length. \emph{Advances in Neural Information Processing Systems},
+\emph{37}.
+
+\end{thebibliography}
+
+\end{document}

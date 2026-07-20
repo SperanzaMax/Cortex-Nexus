@@ -1,0 +1,531 @@
+% PeerJ Computer Science submission -- TELAR-02 / Paper 2
+% wlpeerj class (official template). References hand-set to APA 7th ed.
+% (thebibliography with natbib author-year labels; no BibTeX pass needed).
+\documentclass[lineno]{wlpeerj}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+
+\usepackage[hyphens]{url}
+\Urlmuskip=0mu plus 2mu\relax
+
+\keywords{fast-weight memory, linear attention, DeltaNet, early-warning signals, critical
+transitions, capacity saturation, associative memory, test-time memory}
+
+\title{Fast-weight memory collapse is capacity saturation, not a critical transition:
+why autocorrelation cannot warn and self-correction sets the clock}
+
+\author[1]{Maximiliano Rodrigo Speranza\thanks{Corresponding author:
+maximiliano.speranza@gmail.com}}
+\affil[1]{Independent Researcher, Buenos Aires, Argentina}
+
+\begin{abstract}
+Linear-attention and delta-rule layers (e.g., DeltaNet, Titans) equip transformers with a
+fast-weight associative memory whose retrieval silently degrades once the context exceeds the
+layer's capacity. A companion empirical study \citep{speranza2026surprise} reported that the
+per-token \emph{surprise} residual $s_t=\lVert v_t - W_{t-1}k_t\rVert$ --- already computed inside
+every delta-rule write --- provides an early warning of this degradation through its rolling
+variance and mean level, while its lag-1 autocorrelation does not. Here we explain \emph{why},
+through a pre-registered simulation program (six run blocks, 20 seeds per configuration,
+CPU-only). We show analytically and numerically that the perturbation-recovery rate of the memory
+is $r=\eta\beta(2-\eta\beta)/(2d)$ per step, \emph{independent of memory load}: there is no slowing
+eigenmode, so the classical critical-slowing-down indicators (autocorrelation, spectral reddening,
+skewness trend) cannot fire, whereas a textbook fold-bifurcation control in the same pipeline
+recovers the canonical indicators --- lag-1 autocorrelation, variance and reddening --- (Kendall
+$\tau>0.55$ for all three; perturbation return-time ratio $=50$). Recovery time is
+flat in load (ratio $=1.00$); the closed-form rate is confirmed to within $1.4\%$ (slope $1.014$,
+$R^2=1.00$); and early-warning discriminability comes only from the mean-level (raw) variance
+(AUROC $0.81$) and not from the detrended fluctuation structure (AUROC $0.07$), which in fact
+falls (anti-slowing) as the mirror image of the control. We further establish that collapse obeys
+\emph{two clocks}: a capacity-limited regime $T_c\propto d/(\eta\beta)$ for $\beta\gtrsim 0.3$ and
+a saturation-free regime $T_c/d\in[2,4]$ for $\beta\lesssim 0.1$, separated by a sharp crossover
+($\Delta\mathrm{AIC}=27$). With a robust CUSUM detector the alarm lead is positive across all
+$\beta$ and is largest at the two extremes, forming a valley near $\beta\approx0.20$ rather than
+the interior peak we pre-registered; the warning also precedes collapse driven by key
+obsolescence rather than saturation ($7/9$ held-out runs with an emitted alarm, $78\%$). Because
+the surprise stream is a
+by-product of the write rule, monitoring it is free and, coupled to test-time forgetting or
+banking, can extend a layer's usable context. All predictions were frozen before running; refuted
+predictions are reported alongside confirmations. Code, data and the pre-registration hash are
+public.
+\end{abstract}
+
+\begin{document}
+\flushbottom
+\maketitle
+\thispagestyle{empty}
+
+\section{Introduction}
+
+Modern efficient sequence models replace softmax attention with a recurrent state that is updated
+online. Linear attention \citep{katharopoulos2020transformers}, its delta-rule refinement
+\citep{schlag2021linear,yang2024delta}, and test-time memory modules such as Titans
+\citep{behrouz2024titans} all maintain a matrix-valued \emph{fast weight}
+\citep{schmidhuber1992,ba2016fast} that acts as an associative key--value memory. This memory has a
+finite capacity: once the number of stored bindings exceeds roughly the state dimension, retrieval
+of earlier items degrades. Crucially, this degradation is \emph{silent} --- the layer emits no
+flag; downstream tokens are simply computed from an increasingly corrupted state. The multi-query
+associative-recall (MQAR) probes of \citet{arora2023zoology} were designed precisely to expose this
+failure mode.
+
+A companion study \citep{speranza2026surprise} observed that the information needed to anticipate
+this failure is already present, for free, inside the layer. Every delta-rule write computes the
+prediction error $s_t=\lVert v_t - W_{t-1}k_t\rVert$ --- the \emph{surprise} --- before applying the
+update. That study found, across 347 simulated runs, that the rolling \emph{variance} of the
+surprise stream transfers as an early-warning signal of collapse, and that a fixed alarm threshold
+requires the write rule's self-correction term to be present; yet the lag-1 autocorrelation (AC1),
+the workhorse indicator of the critical-transitions literature
+\citep{scheffer2009early,dakos2012methods}, does \emph{not} warn. That pattern is puzzling: in
+ecology, climate and finance, rising autocorrelation and variance are the twin hallmarks of an
+approaching tipping point \citep{scheffer2012anticipating}. Why would one work here and the other
+fail?
+
+\paragraph{Thesis.} We argue that fast-weight memory collapse is not a critical transition at all.
+It is \emph{capacity saturation}: the deterministic tail of exponential forgetting plus accumulated
+interference, with no loss of dynamical stability as the transition nears. Critical slowing down
+\citep{kuehn2011mathematical} requires a stability eigenvalue approaching the boundary, which
+produces a diverging relaxation time and hence rising AC1, reddening and variance of the
+\emph{fluctuations}. We show that the linearized memory dynamics never move toward such a boundary:
+the return rate is a constant of the write rule, independent of how full the memory is. There is
+therefore no slowing mode for AC1 to detect. What does rise is the \emph{mean} surprise level, and
+with it any statistic --- such as raw rolling variance --- that tracks a drifting mean. This single
+mechanism unifies the companion study's positive variance result and its negative AC1 result.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item A one-line contraction argument giving the load-independent recovery rate
+$r=\eta\beta(2-\eta\beta)/(2d)$, and its numerical confirmation to $1.4\%$ across a $(d,\eta,\beta)$
+grid (Section~\ref{sec:r4}).
+\item A direct perturbation--recovery test showing recovery time is flat in memory load (no
+critical slowing), validated against a fold-bifurcation positive control that does show the
+canonical indicators (Sections~\ref{sec:r1}--\ref{sec:r2}).
+\item A decomposition proving that early-warning discriminability comes from the mean level, not the
+fluctuation structure: raw variance warns (AUROC $0.81$) while detrended variance, $CV^2$, AC1 and
+reddening do not --- the latter two in fact \emph{decrease} (anti-slowing), the mirror image of the
+control (Section~\ref{sec:r3}).
+\item A ``two-clock'' account of collapse timing, with a capacity-limited and a saturation-free
+regime separated by a sharp crossover, and a characterization of when the free surprise alarm has
+positive lead (Sections~\ref{sec:r5}--\ref{sec:r6}).
+\item A practical consequence for deployed layers: because the surprise residual is a by-product of
+the write, monitoring it costs nothing and, coupled to test-time forgetting or banking, can extend
+usable context (Figure~\ref{fig:transformer}).
+\end{enumerate}
+All predictions were frozen in a pre-registration (SHA-256 recorded in Section~\ref{sec:methods});
+we report refuted predictions with the same care as confirmations.
+
+\section{Materials and Methods}
+\label{sec:methods}
+
+\subsection{Canonical simulator (SIM-1)}
+We study a linear fast-weight associative memory with state $W\in\mathbb{R}^{d\times d}$. At each
+step a key--value pair $(k_t,v_t)$ arrives, with $k_t,v_t$ drawn i.i.d.\ uniform on the unit sphere
+in $\mathbb{R}^d$; the observed value carries noise $\sigma=0.05$ and is renormalized. The write
+rule, with correction strength $\beta\in[0,1]$ and rate $\eta$, is
+\begin{equation}
+s_t=\lVert v_t - W_{t-1}k_t\rVert_2,\qquad
+W_t = W_{t-1} + \eta\,(v_t-\beta W_{t-1}k_t)\,k_t^{\top},
+\label{eq:write}
+\end{equation}
+where $s_t$ is the surprise, computed before the write and thus free. Setting $\beta=1,\eta=1$
+recovers the exact delta rule \citep{widrow1960,yang2024delta} (one-shot storage), while $\beta=0$
+is pure Hebbian accumulation. Defaults: $d=64$, $\eta=1$, $\beta=1$ unless stated otherwise,
+$\sigma=0.05$, stream length $T=2000$,
+seeds $\{0,\dots,19\}$. The probe set is the first $\lceil d/2\rceil$ written pairs; the recall
+score $R(t)$ is their mean cosine similarity $\cos(W_tk_i,v_i)$, and the collapse time $T_c$ is the
+first step at which $R(t)<0.5$ for ten consecutive steps.
+
+\subsection{The contraction argument}
+\label{sec:contraction}
+Take two memories $W,W'$ receiving the identical stream and let $\delta=W-W'$. The forcing term
+$\eta v k^{\top}$ cancels, so $\delta_t=\delta_{t-1}(I-\eta\beta k_tk_t^{\top})$. With isotropic unit
+keys $\mathbb{E}[kk^{\top}]=I/d$, $\mathbb{E}\lVert\delta_t\rVert_F^2$ contracts by the factor
+$1-\eta\beta(2-\eta\beta)/d$ per step; to first order, the norm therefore recovers at the
+per-step \emph{norm-recovery rate}
+\begin{equation}
+r=\frac{\eta\beta(2-\eta\beta)}{2d}.
+\label{eq:rate}
+\end{equation}
+This rate is a constant of the write rule: it is identical at load $0.1\,d$ and at load $1.5\,d$.
+Consequently there is no slowing eigenmode, and since the innovations are i.i.d.\ the detrended
+surprise fluctuations are near-white at every load. Critical-slowing-down indicators that read
+fluctuation structure therefore cannot warn; only mean-level statistics can.
+
+\subsection{Detectors}
+Two detectors are used. \textbf{D-1} (the companion study's reference family) is a $\kappa$-sigma
+rolling detector: a baseline mean and standard deviation are estimated on an early window, and an
+alarm fires when a rolling statistic exceeds mean~$+\kappa\sigma$ for $L$ consecutive steps (the
+frozen parameters of \citealp{speranza2026surprise} are reproduced in our repository). \textbf{CUSUM}
+\citep{page1954continuous} accumulates $C_t=\max(0,\,C_{t-1}+(s_t-\hat\mu)/\hat\sigma-0.5)$ with
+$\hat\mu$ the median and $\hat\sigma=1.4826\cdot\mathrm{MAD}$ (floor $0.02$) of an early baseline; the
+threshold $h$ is tuned once per configuration on calibration seeds (smallest $h$ with no alarm before
+half the predicted collapse time) and evaluated on held-out seeds. Lead is
+$\lambda=(T_c-T_a)/T_c$.
+
+\subsection{Early-warning indicators and detrending}
+On sliding windows we compute variance, squared coefficient of variation $CV^2$, lag-1
+autocorrelation, skewness and low-frequency (reddening) power, following the standard
+early-warning-signal convention \citep{dakos2012methods}. Detrending uses a Gaussian kernel of
+bandwidth equal to the analysis window; a fast exponential moving average removes the very
+long-range fluctuations that critical slowing produces and is therefore \emph{not} used (this was
+established as an amendment after the positive control failed under EMA detrending; see
+Section~\ref{sec:r2}).
+
+\subsection{Positive control and obsolescence stream}
+The positive control is an overdamped double well with a linearly ramped tilt,
+$x_{t+1}=x_t+\Delta t(-x^3+x+a_t)+\sigma\sqrt{\Delta t}\,\xi_t$, $\Delta t=0.01$, $\sigma=0.05$,
+$a:-0.5\to+0.5$ ramped linearly over $200{,}000$ steps (analysis window: $2000$ steps), fold at
+$a^\star=2/(3\sqrt3)\approx0.385$; it must exhibit critical slowing for the
+pipeline to be trusted. The \emph{obsolescence} stream replaces capacity saturation with a
+load-driven failure: at each step, with probability $0.3$ an already-written key is reassigned a
+fresh value; probing samples $M=24$ written keys against their current value, and collapse is a
+moving-average recall below $0.5$ sustained for five steps.
+
+\subsection{Statistics and pre-registration}
+All tests are nonparametric: Wilcoxon signed-rank (paired), Mann--Whitney $U$ (unpaired), Kendall
+$\tau$ (trends), Spearman $\rho$ (correlations); multiplicity is controlled by Holm--Bonferroni
+\citep{holm1979simple} within each prediction family; effect sizes carry $95\%$ bootstrap
+confidence intervals with $10{,}000$ seed-level resamples \citep{efron1993introduction}. Seeds are
+the unit of analysis. Prediction verdicts use exactly
+\textsc{confirmed}/\textsc{refuted}/\textsc{ambiguous}; gate checks on the pipeline itself (the
+positive control) are reported as \textsc{pass}/\textsc{fail}. The full prediction set,
+thresholds and analysis plan were frozen before running; the pre-registration SHA-256 is
+\texttt{97d799f8\ldots} (original) and \texttt{117d8ddf\ldots} (with append-only amendments
+A1--A4; full hashes in the Data Availability statement). No parameter was tuned post hoc to
+rescue a prediction.
+
+\section{Results}
+
+Table~\ref{tab:verdicts} summarizes all pre-registered verdicts. Six predictions are confirmed
+(the saturation mechanism and the two-clock collapse law); four are refuted, each in an informative
+direction discussed below.
+
+\begin{table}[H]
+\centering
+\caption{Pre-registered verdicts. CI: $95\%$ bootstrap. Refuted predictions are informative
+(see text).}
+\label{tab:verdicts}
+\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+ID & Prediction (short) & Value [95\% CI] & Threshold & Verdict \\
+\midrule
+PB1 & Recovery flat in load & RT ratio $=1.00$ & $<2$ & \textsc{confirmed} \\
+PB4 & Control shows critical slowing & $\tau\,0.57/0.57/0.56$; ret.\ $50$ & $\tau>.5$, $>5$ & \textsc{pass} \\
+PB2 & Variance is a mean effect & AUROC $0.81/0.07/0.02$ & raw$\ge.8$, det$\le.6$ & \textsc{confirmed} \\
+PB3 & Fluctuation trends flat & ac1/red $0\%$; skew $60\%$ & $\ge80\%$ & \textsc{refuted}$^{\dagger}$ \\
+PB5 & Rate $=\eta\beta(2-\eta\beta)/2d$ & slope $1.014$ [$1.013,1.021$] & $[.7,1.3]$, $R^2>.8$ & \textsc{confirmed} \\
+PW1 & $T_s\propto d/(\eta\beta(2-\eta\beta))$ & slope $0.31$, $R^2\,0.85$ & $[.85,1.15]$, $R^2>.9$ & \textsc{refuted}$^{\dagger}$ \\
+PW2 & Two-regime collapse clock & $\Delta$AIC$=27$, $\beta_x=0.30$ & see text & \textsc{confirmed} \\
+PW3 & Lead $\lambda(\beta)$ interior maximum & valley at $\beta\approx0.20$ & peak $\Delta$AIC$>4$ & \textsc{refuted}$^{\ddagger}$ \\
+PW4 & IQR$(T_a)/T_c$ ratio $\ge3\times$ & $1.86\times$ & $\ge3$ & \textsc{refuted}$^{\dagger}$ \\
+PW5 & Obsolescence lead $>0$ ($\ge70\%$) & $7/10$ (70%); median $\lambda=0.52$ & $\ge70\%$ & \textsc{confirmed} \\
+\bottomrule
+\end{tabular}\\[2pt]
+\footnotesize $^{\dagger}$refuted as stated but directionally supportive; $^{\ddagger}$refuted with
+the opposite structure (an interior minimum).
+\end{table}
+
+\subsection{No critical slowing: recovery is flat in load (PB1)}
+\label{sec:r1}
+Using the twin-run protocol (kick $\varepsilon=0.1\lVert W\rVert_F$, recovery time to
+$\lVert\delta\rVert$ falling below $1/e$), the median recovery time is \emph{identical} at every
+load fraction from $0.25\,d$ to $1.1\,d$ (RT $=129.5$ steps; ratio RT$(0.9)/$RT$(0.25)=1.00$;
+Figure~\ref{fig:fb23}a). A fold bifurcation near its tipping point would show this ratio diverge;
+here it does not move. \textbf{PB1 confirmed.}
+
+\subsection{The pipeline detects slowing where it exists (PB4)}
+\label{sec:r2}
+On the double-well control, the same detrended-indicator pipeline gives pre-tipping Kendall
+$\tau=+0.574$ (AC1), $+0.573$ (variance) and $+0.557$ (reddening), and the perturbation return-time
+ratio near/far from the fold is $50$ (Figure~\ref{fig:fb14}, blue). \textbf{PB4 passes}: the
+pipeline detects textbook critical slowing where it exists, so the memory negatives are
+trustworthy. (Under a fast exponential-moving-average detrend the control failed this test,
+$\tau\approx0.15$; the Gaussian detrend, which preserves long-range fluctuations, was adopted as a
+frozen amendment.)
+
+\subsection{Only the mean level warns; fluctuations fall (PB2, PB3)}
+\label{sec:r3}
+At $d=256$ (chosen so the pre-collapse span exceeds the window), the early-warning AUROC of the raw
+rolling variance is $0.810$, whereas detrended variance and $CV^2$ are $0.074$ and $0.021$ ---
+essentially anti-predictive (Figure~\ref{fig:fb14}, bars). The raw AUROC clears its
+pre-registered threshold of $0.8$ only narrowly; the verdict rests on the order-of-magnitude
+contrast with the detrended statistics. \textbf{PB2 confirmed}: only the
+mean-level statistic warns. This unifies the companion study's positive variance and negative AC1
+findings under one mechanism. PB3, however, is \textbf{refuted as stated but in a stronger
+direction}: the detrended memory AC1 and reddening are not flat --- they \emph{decrease}
+monotonically (Kendall $|\tau|\ge0.2$, negative), the mirror image of the fold control, which
+increases (Figure~\ref{fig:fb14}, panel). The memory does not merely fail to show critical slowing;
+it shows \emph{anti}-slowing, as innovations whiten while capacity fills. We recommend the
+pre-registered $|\tau|<0.2$ band be superseded by a memory-versus-control sign test.
+
+\subsection{The closed-form rate is exact (PB5)}
+\label{sec:r4}
+Regressing the measured per-step norm-recovery rate on the predictor
+$\eta\beta(2-\eta\beta)/(2d)$ across $d\in\{32,64,128\}$, $\eta\in\{0.5,1\}$,
+$\beta\in\{0.25,0.5,1\}$ gives slope $1.014$ ($95\%$ CI $[1.013,1.021]$) and $R^2=1.000$
+(Figure~\ref{fig:fb23}b). Within every cell the rate is flat in load (the measured $r$ is identical
+across load fractions to the last significant digit). The slope exceeds $1$ by $1.4\%$ (the CI
+excludes $1.000$) for a known reason: $r$ is estimated as a logarithmic decay rate, whose exact
+per-step value is $-\tfrac{1}{2}\ln\!\bigl(1-\eta\beta(2-\eta\beta)/d\bigr)$, of which
+Equation~\ref{eq:rate} is the first-order approximation; regressing the measured rate on this
+exact predictor gives slope $0.999$, so the $1.4\%$ excess is the estimator's second-order term,
+not measurement error. \textbf{PB5 confirmed}: the one-line algebra of
+Section~\ref{sec:contraction} is exact once the estimator's second-order term is accounted for.
+This is the quantitative core of the saturation account.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{FB2.png}\hfill
+\includegraphics[width=0.49\linewidth]{FB3.png}
+\caption{(a) Recovery time is flat in memory load (PB1): no slowing mode. (b) The measured
+norm-recovery rate falls on the closed-form prediction $r=\eta\beta(2-\eta\beta)/(2d)$ across the
+$(d,\eta,\beta)$ grid (PB5; slope $1.014$, $R^2=1.00$).}
+\label{fig:fb23}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth]{FB1.png}\\[4pt]
+\includegraphics[width=0.49\linewidth]{FB4.png}
+\caption{Top: detrended early-warning indicators \emph{rise} in the fold control (blue) but
+\emph{fall} in the memory (amber) --- anti-slowing, the opposite of critical slowing down (PB3).
+Bottom: only the raw (mean-level) variance discriminates the pre-collapse window; the detrended
+variance and $CV^2$ are silent (PB2).}
+\label{fig:fb14}
+\end{figure}
+
+\subsection{Two clocks govern collapse (PW1--PW4)}
+\label{sec:r5}
+We measured a surprise timescale $T_s$ (exponential-approach fit to the smoothed surprise) and the
+collapse time $T_c$ over $\beta\in\{0,0.05,0.1,0.2,\dots,1\}\times d\in\{64,128,256\}$, reading the
+alarm with the CUSUM detector.
+
+\emph{Collapse clock (PW2, confirmed).} The collapse time has two regimes
+(Figure~\ref{fig:pwf23}a): for $\beta\in[0.4,1]$, $T_c\,\eta\beta/d=0.730$ [$0.708,0.746$] --- the
+capacity-limited law $T_c\propto d/(\eta\beta)$; for $\beta\le0.1$, $T_c/d=2.75$ [$2.69,2.84]\in[2,4]$
+--- a saturation-free regime. A two-regime fit beats a single regime by $\Delta\mathrm{AIC}=27$ with
+crossover $\beta_x=0.30$. This is the central positive result of the block.
+
+\emph{Surprise clock (PW1, refuted as stated).} The measured $T_s$ correlates with the predictor
+$d/(\eta\beta(2-\eta\beta))$ ($R^2=0.85$) but with slope $0.31$, not $\approx1$: the surprise clock
+is proportional to the contraction clock yet roughly three times faster
+(Figure~\ref{fig:pwf14}a). Thirty of the $330$ held-out runs with $\beta>0$ (all at high $\beta$)
+were discarded for poor exponential fits ($R^2<0.8$), where surprise is flat-then-spike rather
+than a clean approach.
+
+\emph{Lead structure (PW3, refuted with opposite structure).} The held-out CUSUM lead
+$\lambda(\beta)$ has no interior maximum; it has an interior \emph{minimum} (a valley) near
+$\beta\approx0.20$, rising to both extremes ($\lambda:0.44\to0.20\to0.62$ from $\beta=0$ to $1$;
+Figure~\ref{fig:pwf14}b). Two good-lead regimes --- Hebbian drift at $\beta\to0$ and sharp but
+CUSUM-detectable saturation at $\beta\to1$ --- flank a dead zone. Notably, under CUSUM the lead at
+$\beta=1$ is strongly positive ($\lambda\approx0.62$), reversing a negative lead obtained with an
+EMA-based detector during a preliminary run; the earlier failure was a detector-lag artifact on
+sharp collapse, not physics, consistent with the companion study's use of a $\kappa$-sigma rolling
+detector rather than an EMA. \emph{Timing dispersion (PW4, refuted, directional)}: IQR$(T_a)/T_c$
+is larger at low $\beta$ ($0.89$) than at $\beta=0.6$ ($0.48$), a ratio of $1.86$ rather than the
+pre-registered $\ge3$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{PWF2.png}\hfill
+\includegraphics[width=0.49\linewidth]{PWF3.png}
+\caption{(a) The collapse clock has two regimes: saturation-free ($T_c/d\in[2,4]$) at low $\beta$
+and capacity-limited ($T_c\,\eta\beta/d\approx$ const) at higher $\beta$ (PW2). (b) The held-out
+alarm lead is a valley, not a peak: both extremes of $\beta$ give the earliest warning (PW3).}
+\label{fig:pwf23}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{PWF1.png}\hfill
+\includegraphics[width=0.49\linewidth]{PWF4.png}
+\caption{(a) The surprise timescale $T_s$ is proportional to the contraction predictor but about
+three times faster (PW1). (b) Alarm-timing dispersion IQR$(T_a)/T_c$ versus $\beta$ (PW4).}
+\label{fig:pwf14}
+\end{figure}
+
+\subsection{The warning survives obsolescence-driven collapse (PW5)}
+\label{sec:r6}
+When collapse is driven by key obsolescence rather than saturation, the CUSUM alarm fires in $9$
+of $10$ held-out runs at $\beta=1$ and its lead is positive in $7$ of those $9$ ($78\%$; median
+$\lambda=0.52$). Counting the single no-alarm run conservatively as a failure gives $7/10=70\%$,
+still meeting the pre-registered $\ge70\%$ threshold. At $\beta=0.6$ the alarm likewise fires in
+$9/10$ runs (median $\lambda=0.38$; Figure~\ref{fig:pwf5}). \textbf{PW5 confirmed}: the surprise alarm is not an artifact of the
+capacity-saturation stream and precedes load-driven failure as well.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\linewidth]{PWF5.png}
+\caption{Obsolescence stream, $\beta=1$: the surprise alarm (amber) fires before recall (dark)
+crosses the collapse threshold (PW5).}
+\label{fig:pwf5}
+\end{figure}
+
+\section{Discussion}
+
+\paragraph{Which early-warning families can ever work here.} Our central finding partitions the
+early-warning toolbox for capacity-limited memories. Indicators that read the \emph{mean level} of
+surprise (raw variance, the level itself) warn, because the mean drifts as interference
+accumulates. Indicators that read \emph{fluctuation structure} (AC1, reddening, skewness trend,
+$CV^2$) cannot warn, because there is no slowing eigenmode to inflate them --- and, empirically,
+they move in the anti-slowing direction. This is a structural statement, not a tuning artifact: it
+follows from the load-independence of the recovery rate (Equation~\ref{eq:rate}) and is confirmed
+against a control in which the same pipeline recovers the canonical indicators. It also predicts
+that practitioners who port tipping-point detectors wholesale from ecology or finance to fast-weight
+memories should expect the autocorrelation-based ones to fail.
+
+\paragraph{Two clocks and the lead valley.} Collapse timing is governed by capacity when
+self-correction is strong ($T_c\propto d/(\eta\beta)$) and by a slower, saturation-free process when
+self-correction is weak. The alarm's usefulness mirrors this: it is largest at both extremes and
+weakest in the intermediate regime, where the surprise rise is neither a clean drift (as in the
+Hebbian limit) nor a sharp, easily-detected saturation edge (as in the delta limit). It is
+suggestive that the lead valley ($\beta\approx0.20$) sits next to the collapse-clock crossover
+($\beta_x=0.30$): the alarm's dead zone coincides with the transition between the two clocks. The
+practical reading is that detector choice must be matched to the collapse timescale --- an exponential moving
+average lags a sharp collapse, whereas a CUSUM or $\kappa$-sigma rolling test does not.
+
+\paragraph{Implications for deployed layers.} DeltaNet \citep{yang2024delta} and Titans
+\citep{behrouz2024titans} already compute the surprise residual on every token; Titans' learned
+forgetting gate is, in effect, a hard-wired response to it. Our results say that reading this free
+signal yields an early warning of capacity failure, and that acting on it --- by evicting, forgetting
+or banking state --- can extend the layer's usable context (Figure~\ref{fig:transformer}). Because
+the signal is a by-product of the write, the monitoring cost is zero.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\linewidth]{transformer_comparison_en.png}
+\caption{How the mechanism acts in current fast-weight layers versus with the surprise monitor.
+\textbf{Left:} in today's DeltaNet/linear-attention layers, retrieval accuracy over the whole
+context silently collapses once capacity is exceeded; the surprise residual is computed but
+discarded. \textbf{Right:} monitoring the same free residual raises an early warning before recall
+fails; a surprise-triggered eviction/forgetting step (the deployed analogue is the Titans gate)
+extends the usable context. Curves are real SIM-1 streaming dynamics.}
+\label{fig:transformer}
+\end{figure}
+
+\paragraph{Limitations.} The memory is linear, the keys isotropic, and the scale is that of a
+single simulated layer rather than a trained network; bridging to instrumented DeltaNet/Titans
+layers on MQAR is the natural next step and is left as future work. Four of our ten predictions
+were refuted; we have reported each and argued that none supports a critical-transition account. The
+surprise-timescale law (PW1) holds only in proportionality, not with unit slope, and our
+exponential-approach estimator fails for high-$\beta$ surprise; a half-rise-time estimator may be
+preferable. The pre-registered lead peak (PW3) was in fact a valley --- a cleaner claim, but one to
+be confirmed on trained layers.
+
+\section{Conclusion}
+Fast-weight memory collapse is capacity saturation, not a critical transition. The recovery rate is
+a load-independent constant of the write rule, so autocorrelation and the other fluctuation-based
+early-warning indicators cannot fire, while the mean surprise level --- and the raw variance that
+tracks it --- can. Self-correction sets the clock: it manufactures the flat baseline that makes the
+mean-level rise legible, and it selects between a capacity-limited and a saturation-free collapse
+regime. The surprise stream needed to exploit this is already computed inside every delta-rule
+layer, so monitoring it is free and can extend usable context at test time.
+
+\section*{Data Availability}
+All code, the frozen pre-registration, per-run outputs, aggregated CSVs and figure-generation
+scripts are available at \url{https://github.com/SperanzaMax/fast-weight-memory-saturation}
+(mirrored in the Cortex-Nexus repository, branch \texttt{experiment/telar-02}, commit
+\texttt{0cc3c1e}) and archived on Zenodo alongside the companion study
+\citep{speranza2026surprise}. The pre-registration SHA-256 hashes are, original:
+\begin{center}\footnotesize\texttt{97d799f88ce710fef449193cc19335a68415eb565292e6b9ff64b433b4ef1bd2}\end{center}
+and amended (append-only, A1--A4):
+\begin{center}\footnotesize\texttt{117d8ddfe251236d7b945d3490b7985b6baf837041f161f3e3cceebae22a3540}\end{center}
+The internal panel identifiers in the figures (FB1--FB4, PW-F1--PW-F5) match the figure files in
+the repository.
+
+\section*{Competing Interests}
+The author is an independent researcher with no institutional affiliation at the time of this work
+and declares no competing interests.
+
+\section*{Funding}
+This research received no external funding; all computation was CPU-only and self-funded.
+
+\section*{Author Contributions}
+Maximiliano R.\ Speranza conceived and designed the study, wrote the software, ran the experiments,
+analyzed the data, prepared the figures and wrote the manuscript.
+
+\begin{thebibliography}{}
+\setlength{\bibsep}{3pt}
+
+\bibitem[Arora et~al.(2023)]{arora2023zoology}
+Arora, S., Eyuboglu, S., Timalsina, A., Johnson, I., Poli, M., Zou, J., Rudra, A., \& R\'e, C.
+(2023). \emph{Zoology: Measuring and improving recall in efficient language models}. arXiv.
+\url{https://doi.org/10.48550/arXiv.2312.04927}
+
+\bibitem[Ba et~al.(2016)]{ba2016fast}
+Ba, J., Hinton, G.~E., Mnih, V., Leibo, J.~Z., \& Ionescu, C. (2016). Using fast weights to attend
+to the recent past. \emph{Advances in Neural Information Processing Systems}, \emph{29}.
+
+\bibitem[Behrouz et~al.(2024)]{behrouz2024titans}
+Behrouz, A., Zhong, P., \& Mirrokni, V. (2024). \emph{Titans: Learning to memorize at test time}.
+arXiv. \url{https://doi.org/10.48550/arXiv.2501.00663}
+
+\bibitem[Dakos et~al.(2012)]{dakos2012methods}
+Dakos, V., Carpenter, S.~R., Brock, W.~A., Ellison, A.~M., Guttal, V., Ives, A.~R., K\'efi, S.,
+Livina, V., Seekell, D.~A., van Nes, E.~H., \& Scheffer, M. (2012). Methods for detecting early
+warnings of critical transitions in time series illustrated using simulated ecological data.
+\emph{PLoS ONE}, \emph{7}(7), Article e41010. \url{https://doi.org/10.1371/journal.pone.0041010}
+
+\bibitem[Efron \& Tibshirani(1993)]{efron1993introduction}
+Efron, B., \& Tibshirani, R.~J. (1993). \emph{An introduction to the bootstrap}. Chapman \&
+Hall/CRC.
+
+\bibitem[Holm(1979)]{holm1979simple}
+Holm, S. (1979). A simple sequentially rejective multiple test procedure. \emph{Scandinavian
+Journal of Statistics}, \emph{6}(2), 65--70.
+
+\bibitem[Katharopoulos et~al.(2020)]{katharopoulos2020transformers}
+Katharopoulos, A., Vyas, A., Pappas, N., \& Fleuret, F. (2020). Transformers are RNNs: Fast
+autoregressive transformers with linear attention. \emph{Proceedings of Machine Learning
+Research}, \emph{119}, 5156--5165.
+
+\bibitem[Kuehn(2011)]{kuehn2011mathematical}
+Kuehn, C. (2011). A mathematical framework for critical transitions: Bifurcations, fast--slow
+systems and stochastic dynamics. \emph{Physica D: Nonlinear Phenomena}, \emph{240}(12),
+1020--1035. \url{https://doi.org/10.1016/j.physd.2011.02.012}
+
+\bibitem[Page(1954)]{page1954continuous}
+Page, E.~S. (1954). Continuous inspection schemes. \emph{Biometrika}, \emph{41}(1--2), 100--115.
+\url{https://doi.org/10.1093/biomet/41.1-2.100}
+
+\bibitem[Scheffer et~al.(2009)]{scheffer2009early}
+Scheffer, M., Bascompte, J., Brock, W.~A., Brovkin, V., Carpenter, S.~R., Dakos, V., Held, H., van
+Nes, E.~H., Rietkerk, M., \& Sugihara, G. (2009). Early-warning signals for critical transitions.
+\emph{Nature}, \emph{461}(7260), 53--59. \url{https://doi.org/10.1038/nature08227}
+
+\bibitem[Scheffer et~al.(2012)]{scheffer2012anticipating}
+Scheffer, M., Carpenter, S.~R., Lenton, T.~M., Bascompte, J., Brock, W., Dakos, V., van de Koppel,
+J., van de Leemput, I.~A., Levin, S.~A., van Nes, E.~H., Pascual, M., \& Vandermeer, J. (2012).
+Anticipating critical transitions. \emph{Science}, \emph{338}(6105), 344--348.
+\url{https://doi.org/10.1126/science.1225244}
+
+\bibitem[Schlag et~al.(2021)]{schlag2021linear}
+Schlag, I., Irie, K., \& Schmidhuber, J. (2021). Linear transformers are secretly fast weight
+programmers. \emph{Proceedings of Machine Learning Research}, \emph{139}, 9355--9366.
+
+\bibitem[Schmidhuber(1992)]{schmidhuber1992}
+Schmidhuber, J. (1992). Learning to control fast-weight memories: An alternative to dynamic
+recurrent networks. \emph{Neural Computation}, \emph{4}(1), 131--139.
+\url{https://doi.org/10.1162/neco.1992.4.1.131}
+
+\bibitem[Speranza(2026)]{speranza2026surprise}
+Speranza, M.~R. (2026). \emph{The surprise stream warns before fast-weight memory collapses ---
+and its autocorrelation does not} [Preprint]. Zenodo.
+\url{https://doi.org/10.5281/zenodo.21385806}
+
+\bibitem[Widrow \& Hoff(1960)]{widrow1960}
+Widrow, B., \& Hoff, M.~E. (1960). Adaptive switching circuits. \emph{IRE WESCON Convention
+Record}, \emph{4}, 96--104.
+
+\bibitem[Yang et~al.(2024)]{yang2024delta}
+Yang, S., Wang, B., Zhang, Y., Shen, Y., \& Kim, Y. (2024). Parallelizing linear transformers with
+the delta rule over sequence length. \emph{Advances in Neural Information Processing Systems},
+\emph{37}.
+
+\end{thebibliography}
+
+\end{document}
