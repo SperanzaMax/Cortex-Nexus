@@ -2,9 +2,9 @@
   "S1:level_var": 1,
   "S1:fluct_var": 1,
   "S1:fluct_ac1": 1,
-  "S2:level_mean": 1,
-  "S2:fluct_var": 1,
+  "S2:level_mean": -1,
+  "S2:fluct_var": -1,
   "S3:level_mean": 1,
-  "S3:level_var": 1,
-  "S3:fluct_var": 1
+  "S3:level_var": -1,
+  "S3:fluct_var": -1
 }

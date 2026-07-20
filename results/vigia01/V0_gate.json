@@ -1,0 +1,11 @@
+{
+  "gate_v_g1": "FAIL",
+  "resolution": "quick",
+  "criterion": "ac1>0.5 & variance>0.5 & reddening>0.5 & return_ratio>5",
+  "metrics": {
+    "ac1": 0.22122583299053886,
+    "variance": 0.23274372686137393,
+    "reddening": 0.13961332784862196,
+    "return_ratio": 57.142857142857146
+  }
+}

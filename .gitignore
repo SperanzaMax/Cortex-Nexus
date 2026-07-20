@@ -7,3 +7,4 @@ logs/
 data/backups/
 # VIGÍA-01 regenerable smoke artifacts (weights are re-exported by train_jax)
 results/vigia01/weights/
+code/vendor-telar02/telar-02-mechanism/runs/

@@ -58,17 +58,19 @@ def lead(T_c: int, T_a: Optional[int]) -> float:
 
 def calibrate_cusum_h(calib_series: List[np.ndarray],
                       calib_Tc: List[int],
-                      grid=CUSUM_GRID) -> Optional[int]:
-    """Smallest h in the grid with zero alarms before 0.5*median(T_c), across all
-    calibration series. Returns None if no grid value achieves it (grid-edge
-    anomaly per Section 11).
+                      grid=CUSUM_GRID,
+                      baseline=BASELINE) -> Optional[int]:
+    """Smallest h in the grid with zero alarms before 0.5*median(T_c) (= 0.5*T_tilde),
+    across all calibration series. Returns None if no grid value achieves it
+    (grid-edge anomaly per Section 11). ``baseline`` is the A-V5 T_c-relative
+    CUSUM baseline window.
     """
     if not calib_series:
         return None
     guard = 0.5 * float(np.median(calib_Tc))
     curves = []
     for s in calib_series:
-        mu, sigma = baseline_stats(s)
+        mu, sigma = baseline_stats(s, baseline)
         curves.append(cusum_curve(s, mu, sigma))
     for h in grid:
         ok = True
@@ -82,9 +84,10 @@ def calibrate_cusum_h(calib_series: List[np.ndarray],
     return None
 
 
-def evaluate_cusum(series: np.ndarray, T_c: int, h: float) -> Tuple[Optional[int], float, bool]:
+def evaluate_cusum(series: np.ndarray, T_c: int, h: float,
+                   baseline=BASELINE) -> Tuple[Optional[int], float, bool]:
     """Run CUSUM on one held-out series with a frozen h. Returns (T_a, lam, fired)."""
-    mu, sigma = baseline_stats(series)
+    mu, sigma = baseline_stats(series, baseline)
     c = cusum_curve(series, mu, sigma)
     ta = first_alarm(c, h)
     return ta, lead(T_c, ta), (ta is not None)

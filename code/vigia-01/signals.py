@@ -9,9 +9,10 @@ Statistic classes (window = 32 everywhere, Section 6):
   FLUCTUATION — Gaussian-detrended variance, lag-1 autocorrelation, reddening
                 (R0.1: Gaussian kernel, bandwidth = window; NEVER EWMA)
 
-Measurement pipeline (C3):
-  window_pair()      — positive window = last 32 steps before T_c;
-                       negative window = steps [40, 72] (early, post-warmup).
+Measurement pipeline (C3, windows under A-V5 = T_c-relative):
+  derive_windows()   — w_stats, AUROC W, CUSUM baseline from T̃ = median calib T_c.
+  auroc_scalars()    — positive = [T_c−W, T_c); negative = [max(P,⌊0.3·T_c⌋), +W);
+                       returns None (infeasible) if the windows would cross.
   auroc()            — rank AUROC of positive-vs-negative window scalars.
   choose_orientation — sign chosen on CALIBRATION seeds only (R0.8), frozen.
   placebo_series()   — time-shuffled s_t (rng seed = 999 + run index).
@@ -80,12 +81,14 @@ def reddening(x: np.ndarray) -> float:
 
 
 # ---------------------------------------------------- per-window statistics
+# Each takes (segment, bandwidth); bandwidth is the Gaussian detrend bandwidth
+# (= w_stats under A-V5) and is ignored by LEVEL statistics.
 
-def _level_mean(w):  return float(np.mean(w))
-def _level_var(w):   return float(np.var(w))
-def _fluct_var(w):   return float(np.var(gaussian_detrend(w)))
-def _fluct_ac1(w):   return lag1_autocorr(gaussian_detrend(w))
-def _fluct_red(w):   return reddening(gaussian_detrend(w))
+def _level_mean(w, bw): return float(np.mean(w))
+def _level_var(w, bw):  return float(np.var(w))
+def _fluct_var(w, bw):  return float(np.var(gaussian_detrend(w, bw)))
+def _fluct_ac1(w, bw):  return lag1_autocorr(gaussian_detrend(w, bw))
+def _fluct_red(w, bw):  return reddening(gaussian_detrend(w, bw))
 
 # statistic name -> (class, callable)
 STATISTICS = {
@@ -97,48 +100,41 @@ STATISTICS = {
 }
 
 
-def window_pair(series: np.ndarray, T_c: int) -> Optional[Tuple[np.ndarray, np.ndarray]]:
-    """Return (positive_window, negative_window) or None if they don't fit.
+def derive_windows(T_tilde: float, P: int = 16) -> Dict[str, object]:
+    """A-V5 T_c-relative window geometry from T_tilde = median calibration T_c.
 
-    positive = last WINDOW steps before T_c; negative = steps [40, 72].
+    w_stats = max(8, min(32, floor(0.25*T_tilde)))   (stats window + detrend bw)
+    W       = max(4, min(16, floor(0.20*T_tilde)))   (AUROC segment length)
+    CUSUM baseline = [4, 4 + max(8, floor(0.20*T_tilde)))
+    All PV thresholds are untouched (only estimator geometry scales).
+    """
+    w_stats = max(8, min(32, int(np.floor(0.25 * T_tilde))))
+    W = max(4, min(16, int(np.floor(0.20 * T_tilde))))
+    base_len = max(8, int(np.floor(0.20 * T_tilde)))
+    return {'w_stats': int(w_stats), 'W': int(W),
+            'cusum_baseline': (4, 4 + int(base_len))}
+
+
+def auroc_scalars(series: np.ndarray, T_c: int, stat: str,
+                  W: int, w_stats: int, P: int = 16) -> Optional[Tuple[float, float]]:
+    """(positive_scalar, negative_scalar) under A-V5 geometry, or None if the run
+    is INFEASIBLE.
+
+    positive = [T_c - W, T_c);  negative = [n0, n0 + W), n0 = max(P, floor(0.3*T_c)).
+    Infeasible iff n0 + W > T_c - W (windows would overlap/cross).
     """
     series = np.asarray(series, dtype=float)
-    a, b = NEG_WINDOW
-    if T_c - WINDOW < b or len(series) < b:
+    n0 = max(P, int(np.floor(0.3 * T_c)))
+    if n0 + W > T_c - W:
         return None
-    neg = series[a:b]
-    pos = series[T_c - WINDOW:T_c]
-    if len(pos) < WINDOW or len(neg) < (b - a):
+    if T_c > len(series) or T_c - W < 0:
         return None
-    return pos, neg
-
-
-def statistic_scalars(series: np.ndarray, T_c: int, stat: str) -> Optional[Tuple[float, float]]:
-    """(positive_scalar, negative_scalar) for one statistic on one run (FROZEN
-    windows: positive = last 32 before T_c, negative = [40, 72])."""
-    wp = window_pair(series, T_c)
-    if wp is None:
+    pos = series[T_c - W:T_c]
+    neg = series[n0:n0 + W]
+    if len(pos) < W or len(neg) < W:
         return None
     _, fn = STATISTICS[stat]
-    pos, neg = wp
-    return fn(pos), fn(neg)
-
-
-def statistic_scalars_windowed(series: np.ndarray, T_c: int, stat: str,
-                               w: int, neg_start: int) -> Optional[Tuple[float, float]]:
-    """Parameterised variant for SMOKE DIAGNOSTICS ONLY (informs the window
-    amendment). positive = last w before T_c; negative = [neg_start, neg_start+w].
-    Never used for verdicts — the frozen estimator is ``statistic_scalars``.
-    """
-    series = np.asarray(series, dtype=float)
-    if T_c - w < neg_start + w or len(series) < neg_start + w or T_c > len(series):
-        return None
-    pos = series[T_c - w:T_c]
-    neg = series[neg_start:neg_start + w]
-    if len(pos) < w or len(neg) < w:
-        return None
-    _, fn = STATISTICS[stat]
-    return fn(pos), fn(neg)
+    return fn(pos, w_stats), fn(neg, w_stats)
 
 
 def auroc(pos_vals: np.ndarray, neg_vals: np.ndarray, orientation: int = 1) -> float:

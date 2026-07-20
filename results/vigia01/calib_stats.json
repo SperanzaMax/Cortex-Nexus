@@ -1,0 +1,38 @@
+{
+  "sat": {
+    "kind": "sat",
+    "model_seed": 100,
+    "T_tilde": 72.0,
+    "calib_Tc": [
+      80,
+      64,
+      72
+    ],
+    "w_stats": 18,
+    "W": 14,
+    "cusum_baseline": [
+      4,
+      18
+    ],
+    "cusum_guard": 36.0,
+    "cusum_h": 23
+  },
+  "obs": {
+    "kind": "obs",
+    "model_seed": 100,
+    "T_tilde": 600.0,
+    "calib_Tc": [
+      600,
+      600,
+      600
+    ],
+    "w_stats": 32,
+    "W": 16,
+    "cusum_baseline": [
+      4,
+      124
+    ],
+    "cusum_guard": 300.0,
+    "cusum_h": null
+  }
+}
