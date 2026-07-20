@@ -1,177 +1,225 @@
-"""VIGÍA-01 Signals S1, S2, S3 and statistics (Section 6).
+"""VIGÍA-01 Signals S1/S2/S3 and the measurement pipeline (Sections 6, 5; C3).
 
-S1 = surprise s_t (free)
-S2 = ||S_t||_F - ||S_{t-1}||_F (free, Frobenius norm change)
-S3 = participation ratio of S_t (free, via SVD)
+S1 = surprise s_t                              (free, from the write)
+S2 = ‖S_t‖_F − ‖S_{t-1}‖_F                     (free, O(d^2))
+S3 = PR(S_t) = (Σσ_i²)² / Σσ_i⁴  via SVD       (free at d=64)
+
+Statistic classes (window = 32 everywhere, Section 6):
+  LEVEL       — rolling mean; raw rolling variance
+  FLUCTUATION — Gaussian-detrended variance, lag-1 autocorrelation, reddening
+                (R0.1: Gaussian kernel, bandwidth = window; NEVER EWMA)
+
+Measurement pipeline (C3):
+  window_pair()      — positive window = last 32 steps before T_c;
+                       negative window = steps [40, 72] (early, post-warmup).
+  auroc()            — rank AUROC of positive-vs-negative window scalars.
+  choose_orientation — sign chosen on CALIBRATION seeds only (R0.8), frozen.
+  placebo_series()   — time-shuffled s_t (rng seed = 999 + run index).
 """
 
 import numpy as np
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, Optional
 
+WINDOW = 32
+NEG_WINDOW = (40, 72)     # early, post-warmup baseline window (Section 5)
+
+
+# ---------------------------------------------------------------- primitives
 
 def compute_participation_ratio(S: np.ndarray) -> float:
-    """Compute PR(S) = (sum sigma_i^2)^2 / sum sigma_i^4.
-
-    Args:
-        S: (d, d) matrix
-
-    Returns:
-        Participation ratio (scalar)
-    """
-    U, sigma, Vt = np.linalg.svd(S, full_matrices=False)
-    sigma_sq = sigma ** 2
-    if np.sum(sigma_sq) == 0:
-        return 0.0
-    num = np.sum(sigma_sq) ** 2
-    denom = np.sum(sigma_sq ** 2)
+    """PR(S) = (Σσ_i²)² / Σσ_i⁴."""
+    sigma = np.linalg.svd(S, compute_uv=False)
+    ssq = sigma ** 2
+    denom = np.sum(ssq ** 2)
     if denom == 0:
         return 0.0
-    return float(num / denom)
+    return float(np.sum(ssq) ** 2 / denom)
 
 
-def rolling_mean(series: np.ndarray, window: int = 32) -> np.ndarray:
-    """Compute rolling mean."""
-    if len(series) < window:
-        return series
-    result = np.convolve(series, np.ones(window) / window, mode='valid')
-    return result
+def gaussian_detrend(x: np.ndarray, bandwidth: int = WINDOW) -> np.ndarray:
+    """Detrend by subtracting a Gaussian-kernel-smoothed trend (R0.1).
 
-
-def detrend_gaussian(series: np.ndarray, window: int = 32) -> np.ndarray:
-    """Detrend via Gaussian kernel smoothing."""
-    if len(series) < window:
-        return series - np.mean(series)
-
-    # Simple Gaussian kernel detrending
-    mean_trend = rolling_mean(series, window)
-    if len(mean_trend) < len(series):
-        # Pad trend to match length
-        pad_before = (len(series) - len(mean_trend)) // 2
-        pad_after = len(series) - len(mean_trend) - pad_before
-        trend = np.pad(mean_trend, (pad_before, pad_after), mode='edge')
-    else:
-        trend = mean_trend
-
-    detrended = series - trend
-    return detrended
-
-
-def lag1_autocorrelation(series: np.ndarray) -> float:
-    """Compute lag-1 autocorrelation."""
-    if len(series) < 2:
-        return 0.0
-    mean = np.mean(series)
-    c0 = np.mean((series[:-1] - mean) * (series[1:] - mean))
-    c1 = np.var(series)
-    if c1 == 0:
-        return 0.0
-    return float(c0 / c1)
-
-
-def reddening(series: np.ndarray, window: int = 32) -> float:
-    """Compute reddening: low-frequency / total power.
-
-    Simplified: autocorr-based proxy.
+    Kernel std = bandwidth / 3 so the effective support ≈ the analysis window.
+    Edges use reflect padding. This is a symmetric Gaussian smoother — NOT EWMA.
     """
-    ac1 = lag1_autocorrelation(series)
-    # Reddening as fraction: (1 + ac1) / 2 (ranges [0, 1])
-    return float((1 + ac1) / 2)
+    x = np.asarray(x, dtype=float)
+    if len(x) < 3:
+        return x - np.mean(x)
+    sigma = max(bandwidth / 3.0, 1.0)
+    half = int(np.ceil(3 * sigma))
+    t = np.arange(-half, half + 1)
+    kernel = np.exp(-0.5 * (t / sigma) ** 2)
+    kernel /= kernel.sum()
+    padded = np.pad(x, half, mode='reflect')
+    trend = np.convolve(padded, kernel, mode='valid')
+    return x - trend
 
 
-class SignalComputer:
-    """Compute S1, S2, S3 and statistic classes from model streams."""
+def lag1_autocorr(x: np.ndarray) -> float:
+    x = np.asarray(x, dtype=float)
+    if len(x) < 2:
+        return 0.0
+    x = x - np.mean(x)
+    denom = np.sum(x * x)
+    if denom == 0:
+        return 0.0
+    return float(np.sum(x[:-1] * x[1:]) / denom)
 
-    def __init__(self, d: int = 64, window: int = 32):
-        self.d = d
-        self.window = window
 
-    def compute_signals(
-        self,
-        surprise_series: np.ndarray,
-        S_frobenius_norms: List[float]
-    ) -> Dict:
-        """Compute all signals and statistics.
+def reddening(x: np.ndarray) -> float:
+    """Low-frequency power fraction: power in the lowest quartile of |FFT|²."""
+    x = np.asarray(x, dtype=float)
+    if len(x) < 4:
+        return 0.0
+    x = x - np.mean(x)
+    p = np.abs(np.fft.rfft(x)) ** 2
+    if p.sum() == 0:
+        return 0.0
+    cut = max(1, len(p) // 4)
+    return float(p[:cut].sum() / p.sum())
 
-        Args:
-            surprise_series: (T,) surprise values
-            S_frobenius_norms: (T,) Frobenius norms of S at each step
 
-        Returns:
-            Dict with signal time series and computed statistics
-        """
-        T = len(surprise_series)
+# ---------------------------------------------------- per-window statistics
 
-        # S1: surprise (already free)
-        S1 = surprise_series
+def _level_mean(w):  return float(np.mean(w))
+def _level_var(w):   return float(np.var(w))
+def _fluct_var(w):   return float(np.var(gaussian_detrend(w)))
+def _fluct_ac1(w):   return lag1_autocorr(gaussian_detrend(w))
+def _fluct_red(w):   return reddening(gaussian_detrend(w))
 
-        # S2: change in ||S||_F
-        S_frob = np.array(S_frobenius_norms)
-        S2 = np.diff(S_frob, prepend=0)
+# statistic name -> (class, callable)
+STATISTICS = {
+    'level_mean': ('LEVEL', _level_mean),
+    'level_var':  ('LEVEL', _level_var),
+    'fluct_var':  ('FLUCTUATION', _fluct_var),
+    'fluct_ac1':  ('FLUCTUATION', _fluct_ac1),
+    'fluct_red':  ('FLUCTUATION', _fluct_red),
+}
 
-        # S3: PR(S) — requires S matrices, so approximate here
-        #     (In real code, compute at every step; here use synthetic PR)
-        S3 = np.linspace(self.d, self.d * 0.8, T)  # Synthetic PR decay
 
-        # LEVEL statistics (rolling mean and variance)
-        level_mean_S1 = rolling_mean(S1, self.window)
-        level_var_S1 = rolling_mean((S1 - np.mean(S1)) ** 2, self.window)
+def window_pair(series: np.ndarray, T_c: int) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+    """Return (positive_window, negative_window) or None if they don't fit.
 
-        # FLUCTUATION statistics (detrended)
-        S1_detrended = detrend_gaussian(S1, self.window)
-        fluct_var_S1 = rolling_mean(S1_detrended ** 2, self.window)
-        fluct_ac1_S1 = np.array([lag1_autocorrelation(S1_detrended[max(0, i-self.window):i+1])
-                                 for i in range(len(S1_detrended))])
-        fluct_red_S1 = np.array([reddening(S1_detrended[max(0, i-self.window):i+1])
-                                 for i in range(len(S1_detrended))])
+    positive = last WINDOW steps before T_c; negative = steps [40, 72].
+    """
+    series = np.asarray(series, dtype=float)
+    a, b = NEG_WINDOW
+    if T_c - WINDOW < b or len(series) < b:
+        return None
+    neg = series[a:b]
+    pos = series[T_c - WINDOW:T_c]
+    if len(pos) < WINDOW or len(neg) < (b - a):
+        return None
+    return pos, neg
 
-        return {
-            'S1': S1,
-            'S2': S2,
-            'S3': S3,
-            'level_mean_S1': level_mean_S1,
-            'level_var_S1': level_var_S1,
-            'fluct_var_S1': fluct_var_S1,
-            'fluct_ac1_S1': fluct_ac1_S1,
-            'fluct_red_S1': fluct_red_S1
-        }
+
+def statistic_scalars(series: np.ndarray, T_c: int, stat: str) -> Optional[Tuple[float, float]]:
+    """(positive_scalar, negative_scalar) for one statistic on one run (FROZEN
+    windows: positive = last 32 before T_c, negative = [40, 72])."""
+    wp = window_pair(series, T_c)
+    if wp is None:
+        return None
+    _, fn = STATISTICS[stat]
+    pos, neg = wp
+    return fn(pos), fn(neg)
+
+
+def statistic_scalars_windowed(series: np.ndarray, T_c: int, stat: str,
+                               w: int, neg_start: int) -> Optional[Tuple[float, float]]:
+    """Parameterised variant for SMOKE DIAGNOSTICS ONLY (informs the window
+    amendment). positive = last w before T_c; negative = [neg_start, neg_start+w].
+    Never used for verdicts — the frozen estimator is ``statistic_scalars``.
+    """
+    series = np.asarray(series, dtype=float)
+    if T_c - w < neg_start + w or len(series) < neg_start + w or T_c > len(series):
+        return None
+    pos = series[T_c - w:T_c]
+    neg = series[neg_start:neg_start + w]
+    if len(pos) < w or len(neg) < w:
+        return None
+    _, fn = STATISTICS[stat]
+    return fn(pos), fn(neg)
+
+
+def auroc(pos_vals: np.ndarray, neg_vals: np.ndarray, orientation: int = 1) -> float:
+    """Rank AUROC that positive (pre-collapse) > negative (baseline) windows.
+
+    orientation ∈ {+1, -1}: multiply values by the frozen sign before ranking
+    (R0.8). Returns 0.5 if either group is empty.
+    """
+    pos = orientation * np.asarray(pos_vals, dtype=float)
+    neg = orientation * np.asarray(neg_vals, dtype=float)
+    if len(pos) == 0 or len(neg) == 0:
+        return 0.5
+    allv = np.concatenate([pos, neg])
+    ranks = np.argsort(np.argsort(allv)) + 1.0
+    # tie-correct via average ranks
+    order = np.argsort(allv)
+    sorted_v = allv[order]
+    avg = ranks.astype(float)
+    i = 0
+    while i < len(sorted_v):
+        j = i
+        while j + 1 < len(sorted_v) and sorted_v[j + 1] == sorted_v[i]:
+            j += 1
+        if j > i:
+            r = np.mean(np.arange(i + 1, j + 2))
+            avg[order[i:j + 1]] = r
+        i = j + 1
+    r_pos = avg[:len(pos)].sum()
+    n1, n2 = len(pos), len(neg)
+    u = r_pos - n1 * (n1 + 1) / 2.0
+    return float(u / (n1 * n2))
+
+
+def choose_orientation(pos_calib: np.ndarray, neg_calib: np.ndarray) -> int:
+    """Freeze the AUROC orientation on CALIBRATION seeds only (R0.8)."""
+    return 1 if auroc(pos_calib, neg_calib, 1) >= 0.5 else -1
+
+
+def placebo_series(surprise: np.ndarray, run_index: int) -> np.ndarray:
+    """Time-shuffled s_t through the identical pipeline (rng = 999 + run)."""
+    rng = np.random.default_rng(999 + run_index)
+    return rng.permutation(np.asarray(surprise, dtype=float))
 
 
 def test_signals():
-    """Self-test for signals.py (Section 3.1)."""
+    """Self-test for signals.py (Section 3.1.5)."""
     print("Testing signals.py...")
+    rng = np.random.default_rng(0)
 
-    # Test 1: PR computation
-    S = np.random.randn(64, 64)
-    pr = compute_participation_ratio(S)
-    assert isinstance(pr, float) and 0 <= pr <= 64, f"Invalid PR: {pr}"
-    print(f"  ✓ PR computation: {pr:.3f}")
+    # PR of identity_64 == 64; PR of a rank-1 matrix == 1
+    assert abs(compute_participation_ratio(np.eye(64)) - 64) < 1e-6
+    u = rng.standard_normal(64); v = rng.standard_normal(64)
+    assert abs(compute_participation_ratio(np.outer(u, v)) - 1.0) < 1e-6
+    print("  ✓ PR(I_64)=64, PR(rank-1)=1")
 
-    # Test 2: Detrending
-    series = np.random.randn(200)
-    detrended = detrend_gaussian(series, window=32)
-    assert len(detrended) == len(series)
-    assert np.abs(np.mean(detrended)) < np.abs(np.mean(series)), "Detrending failed"
-    print("  ✓ Detrending works")
+    # On white noise detrended AC1 ≈ 0
+    white = rng.standard_normal(4000)
+    ac1 = lag1_autocorr(gaussian_detrend(white))
+    assert abs(ac1) < 0.1, f"detrended AC1 on white noise = {ac1}"
+    print(f"  ✓ detrended AC1 on white noise ≈ 0 ({ac1:+.3f})")
 
-    # Test 3: Autocorrelation
-    white_noise = np.random.randn(100)
-    ac1_white = lag1_autocorrelation(white_noise)
-    assert -1 <= ac1_white <= 1, "AC1 out of bounds"
-    print(f"  ✓ AC1 on white noise: {ac1_white:.3f} (should be ~0)")
+    # Gaussian detrend removes a linear trend (not EWMA-biased)
+    trend = np.linspace(0, 10, 500) + 0.01 * rng.standard_normal(500)
+    d = gaussian_detrend(trend)
+    assert abs(np.mean(d)) < 0.2 and np.std(d) < np.std(trend)
+    print("  ✓ Gaussian detrend removes slow trend")
 
-    # Test 4: Signal computation
-    computer = SignalComputer(d=64, window=32)
-    surprise_series = np.abs(np.random.randn(100))
-    S_norms = [float(np.sqrt(i)) for i in range(100)]
+    # AUROC monotonicity + orientation
+    a = auroc(np.array([3, 4, 5, 6.]), np.array([0, 1, 2.]))
+    assert a > 0.9, a
+    a_flip = auroc(np.array([3, 4, 5, 6.]), np.array([0, 1, 2.]), orientation=-1)
+    assert abs(a + a_flip - 1.0) < 1e-9
+    o = choose_orientation(np.array([0, 1, 2.]), np.array([3, 4, 5, 6.]))
+    assert o == -1
+    print("  ✓ AUROC ranks + orientation freeze (R0.8)")
 
-    signals = computer.compute_signals(surprise_series, S_norms)
-
-    assert len(signals['S1']) == 100
-    assert len(signals['level_var_S1']) > 0
-    assert np.all(np.isfinite(signals['fluct_ac1_S1'][:10]))
-    assert np.all(np.isfinite(signals['fluct_red_S1'][:10]))
-
-    print("  ✓ Signal computation: all signals finite")
+    # Placebo shuffles but preserves the multiset
+    s = rng.standard_normal(300)
+    p = placebo_series(s, 7)
+    assert np.allclose(np.sort(p), np.sort(s)) and not np.allclose(p, s)
+    print("  ✓ placebo shuffles s_t deterministically (seed 999+run)")
 
     print("✓ signals.py self-test PASSED\n")
 

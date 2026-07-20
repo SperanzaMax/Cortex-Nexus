@@ -1,0 +1,10 @@
+signal,class,statistic,auroc_calib,auroc_held,auroc_diag_held,orientation
+S1,LEVEL,level_var,nan,nan,0.778,1
+S1,FLUCTUATION,fluct_var,nan,nan,0.778,1
+S1,FLUCTUATION,fluct_ac1,nan,nan,0.667,1
+S2,LEVEL,level_mean,nan,nan,1.0,1
+S2,FLUCTUATION,fluct_var,nan,nan,1.0,1
+S3,LEVEL,level_mean,nan,nan,1.0,1
+S3,LEVEL,level_var,nan,nan,1.0,1
+S3,FLUCTUATION,fluct_var,nan,nan,1.0,1
+S1,PLACEBO,level_var_shuffled,,nan,0.778,1

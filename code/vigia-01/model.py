@@ -55,6 +55,24 @@ class FastWeightDeltaModel:
         self.kappa_norms = []
         self.last_kappa_squared_norm = 0.0
 
+    @classmethod
+    def from_weights(cls, npz_path: str, d: int = 64):
+        """Load a model whose parameters are the JAX-trained weights (C1).
+
+        Inference (streams v3/v4/v5) is numpy-only and always loads the
+        ``weights_seed{S}.npz`` exported by ``train_jax.py``.
+        """
+        w = np.load(npz_path)
+        m = cls(k_vocab=w['E_K'].shape[0], v_vocab=w['E_V'].shape[0], d=d, rng_seed=0)
+        m.E_K = w['E_K'].astype(np.float32)
+        m.E_V = w['E_V'].astype(np.float32)
+        m.W_K = w['W_K'].astype(np.float32)
+        m.W_V = w['W_V'].astype(np.float32)
+        m.W_Q = w['W_Q'].astype(np.float32)
+        m.R = w['R'].astype(np.float32)
+        m.reset_state()
+        return m
+
     def reset_state(self):
         """Reset fast-weight state for new sequence."""
         self.S = np.zeros((self._d, self._d), dtype=np.float32)

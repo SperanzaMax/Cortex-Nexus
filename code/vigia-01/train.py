@@ -1,10 +1,9 @@
-"""VIGÍA-01 Training loop (block v2, Section 4).
+"""VIGÍA-01 Training loop — DEPRECATED / DO NOT USE (see ADDENDUM v1.1 C1).
 
-Trains fast-weight model on MQAR task with Adam optimizer.
-- LR: 3e-3, batch: 64, 20k steps, grad clip 1.0
-- Validation: 512 fresh sequences at N=16 every 1k steps
-- 3 model seeds {100, 101, 102}
-- Gate V-G2: final val acc >= 0.90 at N=16 for each seed
+This numpy-only trainer has NO real backprop through the recurrent delta scan;
+it is the ROOT CAUSE of the voided campaign 9544531 (val_acc stuck at chance,
+~1/512). Training now lives in ``train_jax.py`` (JAX autodiff + optax). Kept only
+for forensics. ``run_vigia.py`` imports ``train_jax``, never this module.
 """
 
 import numpy as np
