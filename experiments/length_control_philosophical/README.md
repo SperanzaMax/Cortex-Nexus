@@ -7,15 +7,19 @@ An earlier frontier run had an independent judge (ChatGPT) prefer the emotional 
 
 ## Design
 - **Two branches, identical extension instruction**, differing **only** in one line — the emotional state (`Curiosity 0.95 + mild Frustration 0.20`) vs a neutral "thoughtful respondent". This isolates the emotion from length.
-- **Usable subset:** 23 questions where the neutral response is **equal or longer** than the emotional one (length cannot favor emotion).
+- **Generation:** both branches were requested with the same model (DeepSeek), in separate conversations, with the same length instruction (250-300 words).
+- **Usable subset:** the **first 23 of 100 questions** (orig #1-23 in `key.md`). From question 24 on, the neutral branch collapsed in length (mean 56 words vs 366 in questions 1-23), so those items were discarded. Within the 23 used, the neutral response is on average **longer** than the emotional one (366 vs 311 words; neutral equal or longer in 15 of 23), so length works *against* the emotional branch, not for it.
+- *Correction (2026-11-23):* an earlier version of this README described the subset as "23 questions where the neutral response is equal or longer than the emotional one". That was inaccurate; the description above matches `key.md` and the response files. Results are unchanged.
 - **Blind judging:** anonymized A/B, order randomized (balanced 12/11); judges given no information about the hypothesis or the project.
 - **Four judges**, audited for length bias and position bias.
 
 ## Results (same 23 responses, four judges)
 
+Note on ChatGPT: its prompt (`judge_prompt_blind.md`) gave no information about how the responses were produced, but it was not recorded whether that conversation was free of earlier discussion of the project.
+
 | Judge | Blind to hypothesis | Chose longer | Position A | Emotion wins | Binomial |
 |---|---|---|---|---|---|
-| ChatGPT | — | **91%** | 77% | 10/22 | ns (null) |
+| ChatGPT | by prompt (see note) | **91%** | 77% | 10 vs 12 (+1 tie) | p=0.83 (ns) |
 | Gemini | yes | 75% | 80% | 13/20 | p=0.26 (ns) |
 | Fable 5 | no (primed) | 50% | 59% | 19/22 | p=0.001 |
 | **Z.ai (GLM)** | **yes** | **42%** | **50%** | **12/12 (+11 ties)** | p=0.0005 |
